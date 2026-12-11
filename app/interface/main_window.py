@@ -1,143 +1,63 @@
-
 from pathlib import Path
 
-
-from PySide6.QtCore import QUrl
-from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtCore import QPoint
-
-
-from app.interface.translation_popup import TranslationPopup
-
-from app.pdf.local_server import LocalPDFServer
-from PySide6.QtCore import QFile, QIODevice
-from PySide6.QtWebEngineCore import QWebEngineScript
-from PySide6.QtGui import QCursor
+from PySide6.QtCore import (
+    QFile,
+    QIODevice,
+    QPoint,
+    QThread,
+    QUrl,
+    Qt,
+)
+from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWebChannel import QWebChannel
-from PySide6.QtWidgets import QMenu
-
-from app.pdf.bridge import PDFTranslatorBridge
-
-
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction
+from PySide6.QtWebEngineCore import QWebEngineScript
+from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
+    QApplication,
     QFileDialog,
     QFrame,
     QLabel,
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QMenu,
     QSplitter,
     QStatusBar,
     QTextEdit,
     QToolBar,
     QVBoxLayout,
-    QWidget,
 )
+
+from app.ai.translation_worker import TranslationWorker
+from app.interface.translation_popup import TranslationPopup
+from app.pdf.bridge import PDFTranslatorBridge
+from app.pdf.local_server import LocalPDFServer
 
 
 class MainWindow(QMainWindow):
     """Janela principal do PDF Translator."""
 
-    def carregar_script_qwebchannel(self):
-        """Carrega a biblioteca QWebChannel diretamente pelo Qt."""
-
-        arquivo = QFile(":/qtwebchannel/qwebchannel.js")
-
-        if not arquivo.open(
-            QIODevice.OpenModeFlag.ReadOnly
-            | QIODevice.OpenModeFlag.Text
-        ):
-            raise RuntimeError(
-                "Não foi possível carregar a biblioteca QWebChannel."
-            )
-
-        codigo = bytes(arquivo.readAll()).decode("utf-8")
-        arquivo.close()
-
-        script = QWebEngineScript()
-        script.setName("QWebChannel")
-        script.setInjectionPoint(
-            QWebEngineScript.InjectionPoint.DocumentCreation
-        )
-        script.setWorldId(
-            QWebEngineScript.ScriptWorldId.MainWorld
-        )
-        script.setRunsOnSubFrames(False)
-        script.setSourceCode(codigo)
-
-        self.visualizador_pdf.page().scripts().insert(script)
-
-        print("Biblioteca QWebChannel carregada.")
-
-    
-    def abrir_menu_traducao(self, texto):
-        """Exibe o menu de contexto para o texto selecionado."""
-
-        texto = texto.strip()
-
-        if not texto:
-            return
-
-        menu = QMenu(self)
-
-        acao_traduzir = menu.addAction("Traduzir")
-
-        acao_traduzir.triggered.connect(
-            lambda: self.preparar_traducao(texto)
-        )
-
-        menu.exec(QCursor.pos())
-
-
-    def preparar_traducao(self, texto):
-        """Exibe o texto selecionado no painel e na janela flutuante."""
-
-        texto = texto.strip()
-
-        if not texto:
-            return
-
-        # Atualiza o painel lateral.
-        self.texto_original.setPlainText(texto)
-        self.texto_traduzido.clear()
-
-        # Fecha uma janela anterior, caso exista.
-        if hasattr(self, "janela_traducao"):
-            self.janela_traducao.close()
-
-        # Cria a janela flutuante.
-        self.janela_traducao = TranslationPopup(texto, self)
-
-        # Posiciona próximo ao cursor.
-        self.janela_traducao.move(
-            QCursor.pos() + QPoint(15, 15)
-        )
-
-        self.janela_traducao.show()
-        self.janela_traducao.raise_()
-
-        self.statusBar().showMessage(
-            f"Texto selecionado: {len(texto)} caracteres."
-        )
-
-
     def __init__(self):
         super().__init__()
 
         self.arquivo_pdf = None
+        self.janela_traducao = None
 
+        # Inicializa o servidor local do PDF.js.
         self.servidor_pdf = LocalPDFServer(
-        Path(__file__).resolve().parents[2] / "resources" / "pdfjs"
-)
+            Path(__file__).resolve().parents[2]
+            / "resources"
+            / "pdfjs"
+        )
 
         self.url_servidor = self.servidor_pdf.iniciar()
 
+        # Configurações da janela.
         self.setWindowTitle("PDF Translator")
         self.setMinimumSize(1000, 650)
         self.resize(1280, 800)
 
+        # Estilo visual da aplicação.
         self.setStyleSheet("""
             QMainWindow {
                 background-color: #171a21;
@@ -238,10 +158,210 @@ class MainWindow(QMainWindow):
             }
         """)
 
+        # Monta a interface.
         self.criar_menu()
         self.criar_barra_ferramentas()
         self.criar_area_principal()
         self.criar_barra_status()
+
+        # Inicia a IA somente depois de criar a interface.
+        self.iniciar_worker_ia()
+
+    # =========================================================
+    # INTELIGÊNCIA ARTIFICIAL
+    # =========================================================
+
+    def iniciar_worker_ia(self):
+        """Inicia a thread responsável pelo processamento da IA."""
+
+        self.thread_ia = QThread(self)
+
+        self.worker_ia = TranslationWorker()
+        self.worker_ia.moveToThread(self.thread_ia)
+
+        # Quando a thread iniciar, carrega o modelo.
+        self.thread_ia.started.connect(
+            self.worker_ia.carregar_modelo
+        )
+
+        # Recebe os resultados da tradução.
+        self.worker_ia.traducao_concluida.connect(
+            self.atualizar_traducao
+        )
+
+        # Recebe erros do processamento.
+        self.worker_ia.erro_ocorrido.connect(
+            self.tratar_erro_ia
+        )
+
+        # Atualiza a interface quando o modelo estiver pronto.
+        self.worker_ia.modelo_carregado.connect(
+            self.modelo_ia_pronto
+        )
+
+        # Libera o objeto quando a thread terminar.
+        self.thread_ia.finished.connect(
+            self.worker_ia.deleteLater
+        )
+
+        self.statusBar().showMessage(
+            "Carregando modelo de inteligência artificial..."
+        )
+
+        self.thread_ia.start()
+
+    def modelo_ia_pronto(self):
+        """Atualiza a interface quando o modelo estiver carregado."""
+
+        self.statusBar().showMessage(
+            "Modelo de IA carregado. Pronto para traduzir."
+        )
+
+    def atualizar_traducao(self, texto_original, traducao):
+        """Apresenta a tradução recebida do worker."""
+
+        # Evita que uma tradução antiga sobrescreva uma seleção nova.
+        if self.texto_original.toPlainText() != texto_original:
+            return
+
+        # Atualiza o painel lateral.
+        self.texto_traduzido.setPlainText(traducao)
+
+        # Atualiza a janela flutuante, se ela ainda estiver aberta
+        # e apresentar o mesmo texto original.
+        if self.janela_traducao is not None:
+            if (
+                self.janela_traducao.campo_original.toPlainText()
+                == texto_original
+            ):
+                self.janela_traducao.campo_traducao.setPlainText(
+                    traducao
+                )
+
+        self.statusBar().showMessage(
+            "Tradução concluída."
+        )
+
+    def tratar_erro_ia(self, mensagem):
+        """Apresenta erros relacionados ao processamento da IA."""
+
+        self.statusBar().showMessage(
+            f"Erro na inteligência artificial: {mensagem}"
+        )
+
+        QMessageBox.warning(
+            self,
+            "Erro na tradução",
+            mensagem
+        )
+
+    # =========================================================
+    # COMUNICAÇÃO COM PDF.JS
+    # =========================================================
+
+    def carregar_script_qwebchannel(self):
+        """Carrega a biblioteca QWebChannel diretamente pelo Qt."""
+
+        arquivo = QFile(":/qtwebchannel/qwebchannel.js")
+
+        if not arquivo.open(
+            QIODevice.OpenModeFlag.ReadOnly
+            | QIODevice.OpenModeFlag.Text
+        ):
+            raise RuntimeError(
+                "Não foi possível carregar a biblioteca QWebChannel."
+            )
+
+        codigo = bytes(arquivo.readAll()).decode("utf-8")
+        arquivo.close()
+
+        script = QWebEngineScript()
+        script.setName("QWebChannel")
+
+        script.setInjectionPoint(
+            QWebEngineScript.InjectionPoint.DocumentCreation
+        )
+
+        script.setWorldId(
+            QWebEngineScript.ScriptWorldId.MainWorld
+        )
+
+        script.setRunsOnSubFrames(False)
+        script.setSourceCode(codigo)
+
+        self.visualizador_pdf.page().scripts().insert(script)
+
+        print("Biblioteca QWebChannel carregada.")
+
+    def abrir_menu_traducao(self, texto):
+        """Exibe o menu de contexto para o texto selecionado."""
+
+        texto = texto.strip()
+
+        if not texto:
+            return
+
+        menu = QMenu(self)
+
+        acao_traduzir = menu.addAction("Traduzir")
+
+        acao_traduzir.triggered.connect(
+            lambda: self.preparar_traducao(texto)
+        )
+
+        menu.exec(QCursor.pos())
+
+    # =========================================================
+    # TRADUÇÃO
+    # =========================================================
+
+    def preparar_traducao(self, texto):
+        """Exibe a seleção e solicita sua tradução à IA."""
+
+        texto = texto.strip()
+
+        if not texto:
+            return
+
+        # Atualiza o painel lateral.
+        self.texto_original.setPlainText(texto)
+
+        self.texto_traduzido.setPlainText(
+            "Aguardando tradução..."
+        )
+
+        # Fecha uma janela anterior, caso exista.
+        if self.janela_traducao is not None:
+            self.janela_traducao.close()
+
+        # Cria a janela flutuante.
+        self.janela_traducao = TranslationPopup(
+            texto,
+            self
+        )
+
+        self.janela_traducao.campo_traducao.setPlainText(
+            "Carregando modelo ou aguardando tradução..."
+        )
+
+        # Posiciona próximo ao cursor.
+        self.janela_traducao.move(
+            QCursor.pos() + QPoint(15, 15)
+        )
+
+        self.janela_traducao.show()
+        self.janela_traducao.raise_()
+
+        self.statusBar().showMessage(
+            "Solicitando tradução..."
+        )
+
+        # Solicita a tradução sem bloquear a interface.
+        self.worker_ia.solicitar_traducao.emit(texto)
+
+    # =========================================================
+    # MENU SUPERIOR
+    # =========================================================
 
     def criar_menu(self):
         """Cria os menus superiores."""
@@ -274,6 +394,7 @@ class MainWindow(QMainWindow):
 
         acao_modelos = QAction("Gerenciador de modelos", self)
         acao_modelos.setEnabled(False)
+
         menu_ia.addAction(acao_modelos)
 
         menu_ajuda = self.menuBar().addMenu("Ajuda")
@@ -282,6 +403,10 @@ class MainWindow(QMainWindow):
         acao_sobre.triggered.connect(self.mostrar_sobre)
 
         menu_ajuda.addAction(acao_sobre)
+
+    # =========================================================
+    # BARRA DE FERRAMENTAS
+    # =========================================================
 
     def criar_barra_ferramentas(self):
         """Cria a barra de ferramentas."""
@@ -300,6 +425,7 @@ class MainWindow(QMainWindow):
 
         botao_traduzir = QPushButton("Traduzir seleção")
         botao_traduzir.setEnabled(False)
+
         botao_traduzir.setToolTip(
             "A tradução estará disponível após a implementação "
             "da seleção de texto."
@@ -310,11 +436,16 @@ class MainWindow(QMainWindow):
         toolbar.addSeparator()
 
         identificacao = QLabel("PDF Translator")
+
         identificacao.setStyleSheet(
             "font-size: 12pt; font-weight: bold; padding-left: 10px;"
         )
 
         toolbar.addWidget(identificacao)
+
+    # =========================================================
+    # ÁREA PRINCIPAL
+    # =========================================================
 
     def criar_area_principal(self):
         """Organiza os três painéis principais."""
@@ -330,6 +461,7 @@ class MainWindow(QMainWindow):
         divisor.addWidget(painel_traducao)
 
         divisor.setSizes([220, 740, 320])
+
         divisor.setStretchFactor(0, 0)
         divisor.setStretchFactor(1, 1)
         divisor.setStretchFactor(2, 0)
@@ -377,9 +509,6 @@ class MainWindow(QMainWindow):
 
         return painel
 
-    
-
-    
     def criar_painel_leitura(self):
         """Cria a área central do leitor de PDF."""
 
@@ -400,7 +529,9 @@ class MainWindow(QMainWindow):
         )
 
         # Cria o canal de comunicação do Qt.
-        self.canal_web = QWebChannel(self.visualizador_pdf.page())
+        self.canal_web = QWebChannel(
+            self.visualizador_pdf.page()
+        )
 
         # Registra o objeto Python com o nome utilizado no JavaScript.
         self.canal_web.registerObject(
@@ -415,6 +546,7 @@ class MainWindow(QMainWindow):
 
         self.carregar_script_qwebchannel()
 
+        # Tela inicial do leitor.
         self.visualizador_pdf.setHtml("""
             <!DOCTYPE html>
             <html lang="pt-BR">
@@ -445,8 +577,6 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.visualizador_pdf)
 
         return painel
-
-
 
     def criar_painel_traducao(self):
         """Cria o painel lateral de traduções."""
@@ -496,6 +626,9 @@ class MainWindow(QMainWindow):
 
         return painel
 
+    # =========================================================
+    # BARRA DE STATUS
+    # =========================================================
 
     def criar_barra_status(self):
         """Cria a barra inferior de status."""
@@ -503,9 +636,14 @@ class MainWindow(QMainWindow):
         barra = QStatusBar()
         self.setStatusBar(barra)
 
-        barra.showMessage("Pronto. Nenhum documento aberto.")
+        barra.showMessage(
+            "Pronto. Nenhum documento aberto."
+        )
 
-    
+    # =========================================================
+    # ARQUIVOS PDF
+    # =========================================================
+
     def abrir_pdf(self):
         """Seleciona e carrega um documento PDF."""
 
@@ -525,19 +663,26 @@ class MainWindow(QMainWindow):
 
         self.nome_documento.setText(nome)
 
-        self.servidor_pdf.definir_documento(self.arquivo_pdf)
+        self.servidor_pdf.definir_documento(
+            self.arquivo_pdf
+        )
 
         url_visualizador = (
             f"{self.url_servidor}/web/viewer.html"
             f"?file=/document.pdf"
         )
 
-        self.visualizador_pdf.setUrl(QUrl(url_visualizador))
+        self.visualizador_pdf.setUrl(
+            QUrl(url_visualizador)
+        )
 
         self.statusBar().showMessage(
             f"Documento aberto: {nome}"
         )
 
+    # =========================================================
+    # OUTRAS AÇÕES
+    # =========================================================
 
     def copiar_traducao(self):
         """Copia o conteúdo do campo de tradução."""
@@ -549,8 +694,6 @@ class MainWindow(QMainWindow):
                 "Não existe tradução para copiar."
             )
             return
-
-        from PySide6.QtWidgets import QApplication
 
         QApplication.clipboard().setText(texto)
 
@@ -569,3 +712,24 @@ class MainWindow(QMainWindow):
             "artificial executada localmente.\n\n"
             "Versão: 0.1.0"
         )
+
+    # =========================================================
+    # ENCERRAMENTO
+    # =========================================================
+
+    def closeEvent(self, evento):
+        """Encerra os recursos antes de fechar a aplicação."""
+
+        if (
+            hasattr(self, "thread_ia")
+            and self.thread_ia.isRunning()
+        ):
+            self.worker_ia.solicitar_encerramento.emit()
+
+            self.thread_ia.quit()
+            self.thread_ia.wait()
+
+        if hasattr(self, "servidor_pdf"):
+            self.servidor_pdf.encerrar()
+
+        evento.accept()

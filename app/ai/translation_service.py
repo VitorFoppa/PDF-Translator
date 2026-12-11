@@ -1,4 +1,3 @@
-
 from pathlib import Path
 
 from llama_cpp import Llama
@@ -16,11 +15,10 @@ class TranslationService:
             caminho_modelo = (
                 raiz_projeto
                 / "models"
-                / "Qwen3-0.6B-Q4_K_M.gguf"
+                / "Qwen3-0.6B-Instruct-Q4_K_M.gguf"
             )
 
         self.caminho_modelo = Path(caminho_modelo)
-
         self.modelo = None
 
     def carregar_modelo(self):
@@ -45,7 +43,6 @@ class TranslationService:
 
         print("Modelo carregado com sucesso!")
 
-    
     def traduzir(
         self,
         texto,
@@ -64,55 +61,32 @@ class TranslationService:
         if not texto:
             return ""
 
-        mensagens = [
-            {
-                "role": "system",
-                "content": (
-                    "You are a professional English to Brazilian Portuguese translator. "
-                    "Translate faithfully and naturally. "
-                    "Preserve technical terminology and the original meaning. "
-                    "Do not summarize, explain or add information. "
-                    "Return only the translation.\n\n"
+        prompt = (
+            "<|im_start|>system\n"
+            "You are a professional English to Brazilian Portuguese translator. "
+            "Translate faithfully and naturally. "
+            "Preserve technical terminology and the original meaning. "
+            "Do not summarize, explain or add information. "
+            "Return only the translation.\n"
+            "<|im_end|>\n"
+            "<|im_start|>user\n"
+            "Translate the following text into Brazilian Portuguese:\n"
+            f"{texto}\n"
+            "<|im_end|>\n"
+            "<|im_start|>assistant\n"
+            "<think>\n</think>\n"
+        )
 
-                    "You specialize in agricultural and agronomic documents. "
-                    "Use the following terminology when appropriate:\n"
-                    "- lime (in soil correction): calcário\n"
-                    "- lime application rate: dose de aplicação de calcário\n"
-                    "- liming: calagem\n"
-                    "- soil acidity: acidez do solo\n"
-                    "- base saturation: saturação por bases\n"
-                    "- cation exchange capacity: capacidade de troca catiônica\n"
-                    "- soybean crop: cultura da soja\n\n"
-
-                    "Never leave these technical terms in English "
-                    "when the listed Portuguese equivalent applies."
-                )
-            },
-            {
-                "role": "user",
-                "content": (
-                    f"Translate the following text from "
-                    f"{idioma_origem} into Brazilian Portuguese:\n\n"
-                    f"{texto} /no_think"
-                )
-            }
-        ]
-
-        resposta = self.modelo.create_chat_completion(
-            messages=mensagens,
+        resposta = self.modelo(
+            prompt,
             temperature=0.1,
-            max_tokens=256
+            max_tokens=256,
+            stop=["<|im_end|>", "<|endoftext|>"]
         )
 
-        traducao = (
-            resposta["choices"][0]["message"]["content"]
-        )
+        traducao = resposta["choices"][0]["text"].strip()
 
-        traducao = traducao.replace("<think>", "")
-        traducao = traducao.replace("</think>", "")
-
-        return traducao.strip()
-
+        return traducao
 
     def descarregar_modelo(self):
         """Libera o modelo da memória."""
