@@ -6,6 +6,13 @@ from PySide6.QtCore import QUrl
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from app.pdf.local_server import LocalPDFServer
+from PySide6.QtCore import QFile, QIODevice
+from PySide6.QtWebEngineCore import QWebEngineScript
+from PySide6.QtGui import QCursor
+from PySide6.QtWebChannel import QWebChannel
+from PySide6.QtWidgets import QMenu
+
+from app.pdf.bridge import PDFTranslatorBridge
 
 
 from PySide6.QtCore import Qt
@@ -28,6 +35,69 @@ from PySide6.QtWidgets import (
 
 class MainWindow(QMainWindow):
     """Janela principal do PDF Translator."""
+
+    def carregar_script_qwebchannel(self):
+        """Carrega a biblioteca QWebChannel diretamente pelo Qt."""
+
+        arquivo = QFile(":/qtwebchannel/qwebchannel.js")
+
+        if not arquivo.open(
+            QIODevice.OpenModeFlag.ReadOnly
+            | QIODevice.OpenModeFlag.Text
+        ):
+            raise RuntimeError(
+                "Não foi possível carregar a biblioteca QWebChannel."
+            )
+
+        codigo = bytes(arquivo.readAll()).decode("utf-8")
+        arquivo.close()
+
+        script = QWebEngineScript()
+        script.setName("QWebChannel")
+        script.setInjectionPoint(
+            QWebEngineScript.InjectionPoint.DocumentCreation
+        )
+        script.setWorldId(
+            QWebEngineScript.ScriptWorldId.MainWorld
+        )
+        script.setRunsOnSubFrames(False)
+        script.setSourceCode(codigo)
+
+        self.visualizador_pdf.page().scripts().insert(script)
+
+        print("Biblioteca QWebChannel carregada.")
+
+    
+    def abrir_menu_traducao(self, texto):
+        """Exibe o menu de contexto para o texto selecionado."""
+
+        texto = texto.strip()
+
+        if not texto:
+            return
+
+        menu = QMenu(self)
+
+        acao_traduzir = menu.addAction("Traduzir")
+
+        acao_traduzir.triggered.connect(
+            lambda: self.preparar_traducao(texto)
+        )
+
+        menu.exec(QCursor.pos())
+
+
+    def preparar_traducao(self, texto):
+        """Envia o texto selecionado para o painel de tradução."""
+
+        self.texto_original.setPlainText(texto)
+
+        self.texto_traduzido.clear()
+
+        self.statusBar().showMessage(
+            f"Texto selecionado: {len(texto)} caracteres."
+        )
+
 
     def __init__(self):
         super().__init__()
@@ -284,6 +354,8 @@ class MainWindow(QMainWindow):
         return painel
 
     
+
+    
     def criar_painel_leitura(self):
         """Cria a área central do leitor de PDF."""
 
@@ -294,6 +366,30 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(8, 8, 8, 8)
 
         self.visualizador_pdf = QWebEngineView()
+
+        # Cria o objeto responsável pela comunicação com JavaScript.
+        self.bridge_pdf = PDFTranslatorBridge(self)
+
+        # Recebe o texto enviado pelo JavaScript.
+        self.bridge_pdf.texto_recebido.connect(
+            self.abrir_menu_traducao
+        )
+
+        # Cria o canal de comunicação do Qt.
+        self.canal_web = QWebChannel(self.visualizador_pdf.page())
+
+        # Registra o objeto Python com o nome utilizado no JavaScript.
+        self.canal_web.registerObject(
+            "pdfTranslatorBridge",
+            self.bridge_pdf
+        )
+
+        # Conecta o canal à página do PDF.js.
+        self.visualizador_pdf.page().setWebChannel(
+            self.canal_web
+        )
+
+        self.carregar_script_qwebchannel()
 
         self.visualizador_pdf.setHtml("""
             <!DOCTYPE html>
@@ -325,6 +421,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.visualizador_pdf)
 
         return painel
+
 
 
     def criar_painel_traducao(self):
@@ -363,12 +460,18 @@ class MainWindow(QMainWindow):
         )
         self.texto_traduzido.setReadOnly(True)
 
+        # Adiciona os elementos ao painel na ordem correta.
         layout.addWidget(titulo)
         layout.addWidget(idioma)
-        layout.addWidget(texto_original, 1)
-        layout.addWidget(texto_traduzido, 2)
+
+        layout.addWidget(texto_original)
+        layout.addWidget(self.texto_original, 1)
+
+        layout.addWidget(texto_traduzido)
+        layout.addWidget(self.texto_traduzido, 2)
 
         return painel
+
 
     def criar_barra_status(self):
         """Cria a barra inferior de status."""
