@@ -1,0 +1,18 @@
+# Ambiente virtual
+.venv/
+
+# Python
+__pycache__/
+*.pyc
+
+# Configurações locais
+.env
+
+# IDE
+.vscode/
+.idea/
+
+# Distribuição
+dist/
+build/
+*.egg-info/
