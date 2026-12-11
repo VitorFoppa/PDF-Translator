@@ -4,6 +4,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QUrl
 from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtCore import QPoint
+
+
+from app.interface.translation_popup import TranslationPopup
 
 from app.pdf.local_server import LocalPDFServer
 from PySide6.QtCore import QFile, QIODevice
@@ -88,11 +92,31 @@ class MainWindow(QMainWindow):
 
 
     def preparar_traducao(self, texto):
-        """Envia o texto selecionado para o painel de tradução."""
+        """Exibe o texto selecionado no painel e na janela flutuante."""
 
+        texto = texto.strip()
+
+        if not texto:
+            return
+
+        # Atualiza o painel lateral.
         self.texto_original.setPlainText(texto)
-
         self.texto_traduzido.clear()
+
+        # Fecha uma janela anterior, caso exista.
+        if hasattr(self, "janela_traducao"):
+            self.janela_traducao.close()
+
+        # Cria a janela flutuante.
+        self.janela_traducao = TranslationPopup(texto, self)
+
+        # Posiciona próximo ao cursor.
+        self.janela_traducao.move(
+            QCursor.pos() + QPoint(15, 15)
+        )
+
+        self.janela_traducao.show()
+        self.janela_traducao.raise_()
 
         self.statusBar().showMessage(
             f"Texto selecionado: {len(texto)} caracteres."
