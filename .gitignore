@@ -17,3 +17,6 @@ dist/
 build/
 *.egg-info/
 .zip
+
+# Modelos de IA (arquivos grandes)
+models/*.gguf
