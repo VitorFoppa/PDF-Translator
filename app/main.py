@@ -1,32 +1,9 @@
 
 import sys
 
-from PySide6.QtWidgets import (
-    QApplication,
-    QMainWindow,
-    QLabel,
-)
+from PySide6.QtWidgets import QApplication
 
-
-class PDFTranslator(QMainWindow):
-    """Janela principal do PDF Translator."""
-
-    def __init__(self):
-        super().__init__()
-
-        self.setWindowTitle("PDF Translator")
-        self.setMinimumSize(1000, 650)
-
-        mensagem = QLabel("PDF Translator - Projeto iniciado")
-
-        mensagem.setStyleSheet("""
-            QLabel {
-                font-size: 22px;
-                padding: 30px;
-            }
-        """)
-
-        self.setCentralWidget(mensagem)
+from app.interface.main_window import MainWindow
 
 
 def main():
@@ -34,7 +11,10 @@ def main():
 
     app = QApplication(sys.argv)
 
-    janela = PDFTranslator()
+    app.setApplicationName("PDF Translator")
+    app.setOrganizationName("PDF Translator")
+
+    janela = MainWindow()
     janela.show()
 
     sys.exit(app.exec())
