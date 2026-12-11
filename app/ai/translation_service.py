@@ -1,35 +1,28 @@
-from pathlib import Path
-
 from llama_cpp import Llama
+
+from app.ai.model_manager import ModelManager
 
 
 class TranslationService:
     """Gerencia o modelo local e realiza traduções."""
 
-    def __init__(self, caminho_modelo=None):
-        """Inicializa o serviço de tradução."""
-
-        raiz_projeto = Path(__file__).resolve().parents[2]
-
-        if caminho_modelo is None:
-            caminho_modelo = (
-                raiz_projeto
-                / "models"
-                / "Qwen3-0.6B-Instruct-Q4_K_M.gguf"
-            )
-
-        self.caminho_modelo = Path(caminho_modelo)
+    def __init__(self):
+        self.gerenciador = ModelManager()
+        self.caminho_modelo = None
         self.modelo = None
 
     def carregar_modelo(self):
-        """Carrega o modelo GGUF na memória."""
+        """Carrega o modelo atualmente selecionado."""
 
-        if not self.caminho_modelo.is_file():
+        self.caminho_modelo = (
+            self.gerenciador.obter_modelo_ativo()
+        )
+
+        if self.caminho_modelo is None:
             raise FileNotFoundError(
-                f"Modelo não encontrado: {self.caminho_modelo}"
+                "Nenhum modelo GGUF foi encontrado. "
+                "Instale ou selecione um modelo."
             )
-
-        print("Carregando modelo de IA...")
 
         self.modelo = Llama(
             model_path=str(self.caminho_modelo),
@@ -41,36 +34,31 @@ class TranslationService:
             verbose=False
         )
 
-        print("Modelo carregado com sucesso!")
-
     def traduzir(
         self,
         texto,
-        idioma_origem="Inglês",
-        idioma_destino="Português"
+        idioma_origem="English",
+        idioma_destino="Brazilian Portuguese"
     ):
-        """Traduz um texto utilizando o modelo local."""
+        """Traduz um texto utilizando o modelo carregado."""
 
         if self.modelo is None:
             raise RuntimeError(
-                "O modelo ainda não foi carregado."
+                "O modelo de inteligência artificial não foi carregado."
             )
-
-        texto = texto.strip()
-
-        if not texto:
-            return ""
 
         prompt = (
             "<|im_start|>system\n"
-            "You are a professional English to Brazilian Portuguese translator. "
+            "You are a professional English to Brazilian Portuguese "
+            "translator. "
             "Translate faithfully and naturally. "
             "Preserve technical terminology and the original meaning. "
             "Do not summarize, explain or add information. "
             "Return only the translation.\n"
             "<|im_end|>\n"
             "<|im_start|>user\n"
-            "Translate the following text into Brazilian Portuguese:\n"
+            f"Translate the following text from {idioma_origem} "
+            f"into {idioma_destino}:\n"
             f"{texto}\n"
             "<|im_end|>\n"
             "<|im_start|>assistant\n"
@@ -80,19 +68,27 @@ class TranslationService:
         resposta = self.modelo(
             prompt,
             temperature=0.1,
-            max_tokens=256,
-            stop=["<|im_end|>", "<|endoftext|>"]
+            max_tokens=512,
+            stop=[
+                "<|im_end|>",
+                "<|endoftext|>"
+            ]
         )
 
         traducao = resposta["choices"][0]["text"].strip()
 
+        if not traducao:
+            raise RuntimeError(
+                "O modelo não retornou uma tradução."
+            )
+
         return traducao
 
     def descarregar_modelo(self):
-        """Libera o modelo da memória."""
+        """Libera os recursos utilizados pelo modelo."""
 
         if self.modelo is not None:
             del self.modelo
             self.modelo = None
 
-            print("Modelo descarregado da memória.")
+        self.caminho_modelo = None
