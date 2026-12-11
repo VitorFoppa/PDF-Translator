@@ -1,6 +1,13 @@
 
 from pathlib import Path
 
+
+from PySide6.QtCore import QUrl
+from PySide6.QtWebEngineWidgets import QWebEngineView
+
+from app.pdf.local_server import LocalPDFServer
+
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
@@ -26,6 +33,12 @@ class MainWindow(QMainWindow):
         super().__init__()
 
         self.arquivo_pdf = None
+
+        self.servidor_pdf = LocalPDFServer(
+        Path(__file__).resolve().parents[2] / "resources" / "pdfjs"
+)
+
+        self.url_servidor = self.servidor_pdf.iniciar()
 
         self.setWindowTitle("PDF Translator")
         self.setMinimumSize(1000, 650)
@@ -270,35 +283,49 @@ class MainWindow(QMainWindow):
 
         return painel
 
+    
     def criar_painel_leitura(self):
-        """Cria a área central reservada ao leitor de PDF."""
+        """Cria a área central do leitor de PDF."""
 
         painel = QFrame()
         painel.setObjectName("painel")
 
         layout = QVBoxLayout(painel)
-        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setContentsMargins(8, 8, 8, 8)
 
-        titulo = QLabel("Leitor de PDF")
-        titulo.setObjectName("tituloPainel")
+        self.visualizador_pdf = QWebEngineView()
 
-        self.mensagem_leitura = QLabel(
-            "Nenhum documento aberto\n\n"
-            "Clique em 'Abrir PDF' para começar."
-        )
+        self.visualizador_pdf.setHtml("""
+            <!DOCTYPE html>
+            <html lang="pt-BR">
+            <head>
+                <meta charset="UTF-8">
+                <style>
+                    body {
+                        background: #191d25;
+                        color: #aeb8c8;
+                        font-family: sans-serif;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        height: 90vh;
+                        text-align: center;
+                    }
+                </style>
+            </head>
+            <body>
+                <div>
+                    <h2>PDF Translator</h2>
+                    <p>Abra um documento PDF para começar.</p>
+                </div>
+            </body>
+            </html>
+        """)
 
-        self.mensagem_leitura.setObjectName("areaLeitura")
-        self.mensagem_leitura.setAlignment(
-            Qt.AlignmentFlag.AlignCenter
-        )
-        self.mensagem_leitura.setWordWrap(True)
-
-        layout.addWidget(titulo)
-        layout.addStretch()
-        layout.addWidget(self.mensagem_leitura)
-        layout.addStretch()
+        layout.addWidget(self.visualizador_pdf)
 
         return painel
+
 
     def criar_painel_traducao(self):
         """Cria o painel lateral de traduções."""
@@ -351,8 +378,9 @@ class MainWindow(QMainWindow):
 
         barra.showMessage("Pronto. Nenhum documento aberto.")
 
+    
     def abrir_pdf(self):
-        """Seleciona um arquivo PDF."""
+        """Seleciona e carrega um documento PDF."""
 
         caminho, _ = QFileDialog.getOpenFileName(
             self,
@@ -364,21 +392,25 @@ class MainWindow(QMainWindow):
         if not caminho:
             return
 
-        self.arquivo_pdf = caminho
+        self.arquivo_pdf = Path(caminho).resolve()
 
-        nome = Path(caminho).name
+        nome = self.arquivo_pdf.name
 
         self.nome_documento.setText(nome)
 
-        self.mensagem_leitura.setText(
-            f"PDF selecionado:\n\n{nome}\n\n"
-            "A visualização do documento será implementada "
-            "na próxima etapa."
+        self.servidor_pdf.definir_documento(self.arquivo_pdf)
+
+        url_visualizador = (
+            f"{self.url_servidor}/web/viewer.html"
+            f"?file=/document.pdf"
         )
 
+        self.visualizador_pdf.setUrl(QUrl(url_visualizador))
+
         self.statusBar().showMessage(
-            f"Arquivo selecionado: {nome}"
+            f"Documento aberto: {nome}"
         )
+
 
     def copiar_traducao(self):
         """Copia o conteúdo do campo de tradução."""

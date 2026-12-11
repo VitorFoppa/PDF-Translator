@@ -1,6 +1,18 @@
 
+import os
 import sys
 
+# Configura o QtWebEngine para utilizar renderização por software.
+# Deve ser definido antes de inicializar o QApplication.
+os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (
+    "--disable-gpu "
+    "--disable-gpu-compositing "
+    "--disable-features=VaapiVideoDecoder"
+)
+
+os.environ["QT_OPENGL"] = "software"
+
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 from app.interface.main_window import MainWindow
