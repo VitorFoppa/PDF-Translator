@@ -1,10 +1,11 @@
+
 from llama_cpp import Llama
 
 from app.ai.model_manager import ModelManager
 
 
 class TranslationService:
-    """Gerencia o modelo local e realiza traduções."""
+    """Gerencia o carregamento do modelo e a tradução de textos."""
 
     def __init__(self):
         self.gerenciador = ModelManager()
@@ -12,16 +13,14 @@ class TranslationService:
         self.modelo = None
 
     def carregar_modelo(self):
-        """Carrega o modelo atualmente selecionado."""
+        """Carrega o modelo GGUF selecionado no gerenciador."""
 
-        self.caminho_modelo = (
-            self.gerenciador.obter_modelo_ativo()
-        )
+        self.caminho_modelo = self.gerenciador.obter_modelo_ativo()
 
         if self.caminho_modelo is None:
             raise FileNotFoundError(
-                "Nenhum modelo GGUF foi encontrado. "
-                "Instale ou selecione um modelo."
+                "Nenhum modelo de IA foi encontrado. "
+                "Instale e selecione um modelo primeiro."
             )
 
         self.modelo = Llama(
@@ -34,23 +33,12 @@ class TranslationService:
             verbose=False
         )
 
-    def traduzir(
-        self,
-        texto,
-        idioma_origem="English",
-        idioma_destino="Brazilian Portuguese"
-    ):
-        """Traduz um texto utilizando o modelo carregado."""
-
-        if self.modelo is None:
-            raise RuntimeError(
-                "O modelo de inteligência artificial não foi carregado."
-            )
+    def montar_prompt(self, texto, idioma_origem, idioma_destino):
+        """Monta o prompt conforme a família do modelo selecionado."""
 
         prompt = (
             "<|im_start|>system\n"
-            "You are a professional English to Brazilian Portuguese "
-            "translator. "
+            "You are a professional translator. "
             "Translate faithfully and naturally. "
             "Preserve technical terminology and the original meaning. "
             "Do not summarize, explain or add information. "
@@ -62,7 +50,34 @@ class TranslationService:
             f"{texto}\n"
             "<|im_end|>\n"
             "<|im_start|>assistant\n"
-            "<think>\n</think>\n"
+        )
+
+        # O Qwen3 utiliza o marcador para encerrar o bloco de raciocínio.
+        # O Qwen2.5 não utiliza esse mecanismo.
+        nome_modelo = self.caminho_modelo.name.lower()
+
+        if "qwen3" in nome_modelo:
+            prompt += "<think>\n</think>\n"
+
+        return prompt
+
+    def traduzir(
+        self,
+        texto,
+        idioma_origem="English",
+        idioma_destino="Brazilian Portuguese"
+    ):
+        """Traduz um texto utilizando o modelo carregado."""
+
+        if self.modelo is None:
+            raise RuntimeError(
+                "O modelo de IA não está carregado."
+            )
+
+        prompt = self.montar_prompt(
+            texto,
+            idioma_origem,
+            idioma_destino
         )
 
         resposta = self.modelo(
