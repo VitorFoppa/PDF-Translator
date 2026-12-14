@@ -38,10 +38,72 @@ from app.interface.model_manager_window import ModelManagerWindow
 class MainWindow(QMainWindow):
     """Janela principal do PDF Translator."""
 
+    def atualizar_status_carregamento(self, nome_modelo):
+        """Informa qual modelo está sendo carregado."""
+
+        self.statusBar().showMessage(
+            f"Carregando modelo: {nome_modelo}..."
+        )
+
+
+    def solicitar_troca_modelo(self, nome_modelo):
+        """Solicita ao worker a troca do modelo em uso."""
+
+        if self.troca_modelo_em_andamento:
+            QMessageBox.information(
+                self,
+                "Troca em andamento",
+                "Aguarde a conclusão da troca atual."
+            )
+            return
+
+        self.troca_modelo_em_andamento = True
+
+        self.statusBar().showMessage(
+            f"Preparando troca para {nome_modelo}..."
+        )
+
+        self.worker_ia.solicitar_troca_modelo.emit(nome_modelo)
+
+
+    def modelo_trocado_com_sucesso(self, nome_modelo):
+        """Atualiza a interface após a troca bem-sucedida."""
+
+        self.troca_modelo_em_andamento = False
+
+        self.statusBar().showMessage(
+            f"Modelo ativo: {nome_modelo}"
+        )
+
+
+    def modelo_trocado_com_falha(self, mensagem):
+        """Libera a interface após uma falha na troca."""
+
+        self.troca_modelo_em_andamento = False
+
+        QMessageBox.warning(
+            self,
+            "Falha ao trocar modelo",
+            mensagem
+        )
+
     def abrir_gerenciador_modelos(self):
-        """Abre a janela de gerenciamento dos modelos de IA."""
+        """Abre o gerenciador de modelos de IA."""
+
+        if self.troca_modelo_em_andamento:
+            QMessageBox.information(
+                self,
+                "Troca em andamento",
+                "Aguarde o carregamento do modelo atual terminar."
+            )
+            return
 
         janela = ModelManagerWindow(self)
+
+        janela.modelo_selecionado.connect(
+            self.solicitar_troca_modelo
+        )
+
         janela.exec()
 
     def __init__(self):
@@ -171,6 +233,8 @@ class MainWindow(QMainWindow):
         self.criar_area_principal()
         self.criar_barra_status()
 
+        self.troca_modelo_em_andamento = False
+
         # Inicia a IA somente depois de criar a interface.
         self.iniciar_worker_ia()
 
@@ -213,6 +277,22 @@ class MainWindow(QMainWindow):
 
         self.statusBar().showMessage(
             "Carregando modelo de inteligência artificial..."
+        )
+
+        self.worker_ia.modelo_carregando.connect(
+            self.atualizar_status_carregamento
+        )
+
+        self.worker_ia.modelo_trocado.connect(
+            self.modelo_trocado_com_sucesso
+        )
+
+        self.worker_ia.troca_modelo_falhou.connect(
+            self.modelo_trocado_com_falha
+        )
+
+        self.worker_ia.modelo_descarregado.connect(
+            self.thread_ia.quit
         )
 
         self.thread_ia.start()
@@ -328,6 +408,12 @@ class MainWindow(QMainWindow):
         texto = texto.strip()
 
         if not texto:
+            return
+
+        if self.troca_modelo_em_andamento:
+            self.statusBar().showMessage(
+                "Aguarde o carregamento do novo modelo."
+            )
             return
 
         # Atualiza o painel lateral.
@@ -727,15 +813,13 @@ class MainWindow(QMainWindow):
     # =========================================================
 
     def closeEvent(self, evento):
-        """Encerra os recursos antes de fechar a aplicação."""
+        """Descarrega os recursos antes de fechar a aplicação."""
 
         if (
             hasattr(self, "thread_ia")
             and self.thread_ia.isRunning()
         ):
             self.worker_ia.solicitar_encerramento.emit()
-
-            self.thread_ia.quit()
             self.thread_ia.wait()
 
         if hasattr(self, "servidor_pdf"):

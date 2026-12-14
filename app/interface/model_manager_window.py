@@ -265,11 +265,10 @@ class ModelManagerWindow(QDialog):
                 self,
                 "Modelo selecionado",
                 f"O modelo {nome} foi selecionado.\n\n"
-                "Ele será utilizado na próxima inicialização "
-                "do serviço de tradução."
+                "O PDF Translator está preparando a troca do modelo."
             )
 
-            self.carregar_modelos()
+            self.accept()
 
         except (ValueError, FileNotFoundError, OSError) as erro:
             QMessageBox.warning(
