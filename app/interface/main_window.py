@@ -32,10 +32,17 @@ from app.ai.translation_worker import TranslationWorker
 from app.interface.translation_popup import TranslationPopup
 from app.pdf.bridge import PDFTranslatorBridge
 from app.pdf.local_server import LocalPDFServer
+from app.interface.model_manager_window import ModelManagerWindow
 
 
 class MainWindow(QMainWindow):
     """Janela principal do PDF Translator."""
+
+    def abrir_gerenciador_modelos(self):
+        """Abre a janela de gerenciamento dos modelos de IA."""
+
+        janela = ModelManagerWindow(self)
+        janela.exec()
 
     def __init__(self):
         super().__init__()
@@ -393,7 +400,9 @@ class MainWindow(QMainWindow):
         menu_ia = self.menuBar().addMenu("Inteligência Artificial")
 
         acao_modelos = QAction("Gerenciador de modelos", self)
-        acao_modelos.setEnabled(False)
+        acao_modelos.triggered.connect(
+            self.abrir_gerenciador_modelos
+        )
 
         menu_ia.addAction(acao_modelos)
 
