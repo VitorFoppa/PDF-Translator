@@ -1,1 +1,6 @@
-PySide6
+
+# Interface gráfica, leitor PDF e comunicação WebChannel
+PySide6==6.12.1
+
+# Inferência local de modelos GGUF
+llama-cpp-python==0.3.38
