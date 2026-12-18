@@ -11,6 +11,7 @@ os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (
 )
 
 os.environ["QT_OPENGL"] = "software"
+os.environ["LIBVA_DRIVER_NAME"] = "dummy"
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
