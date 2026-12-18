@@ -1,4 +1,6 @@
 
+import re
+
 from llama_cpp import Llama
 
 from app.ai.model_manager import ModelManager
@@ -6,6 +8,8 @@ from app.ai.model_manager import ModelManager
 
 class TranslationService:
     """Gerencia o carregamento do modelo e a tradução de textos."""
+
+    LIMITE_TOKENS_ENTRADA = 300
 
     def __init__(self):
         self.gerenciador = ModelManager()
@@ -52,8 +56,6 @@ class TranslationService:
             "<|im_start|>assistant\n"
         )
 
-        # O Qwen3 utiliza o marcador para encerrar o bloco de raciocínio.
-        # O Qwen2.5 não utiliza esse mecanismo.
         nome_modelo = self.caminho_modelo.name.lower()
 
         if "qwen3" in nome_modelo:
@@ -66,7 +68,6 @@ class TranslationService:
 
         traducao = resposta.strip()
 
-        # O Qwen3 pode retornar o raciocínio antes da resposta final.
         if "</think>" in traducao:
             traducao = traducao.rsplit("</think>", 1)[1].strip()
 
@@ -83,18 +84,44 @@ class TranslationService:
 
         return traducao
 
-    def traduzir(
+    def dividir_texto(self, texto):
+        """Divide o texto em blocos limitados pelo número de tokens."""
+
+        palavras = re.findall(r"\S+\s*", texto)
+        blocos = []
+        bloco_atual = ""
+
+        for palavra in palavras:
+            candidato = bloco_atual + palavra
+
+            quantidade_tokens = len(
+                self.modelo.tokenize(
+                    candidato.encode("utf-8"),
+                    add_bos=False
+                )
+            )
+
+            if (
+                quantidade_tokens > self.LIMITE_TOKENS_ENTRADA
+                and bloco_atual
+            ):
+                blocos.append(bloco_atual.strip())
+                bloco_atual = palavra
+            else:
+                bloco_atual = candidato
+
+        if bloco_atual.strip():
+            blocos.append(bloco_atual.strip())
+
+        return blocos
+
+    def traduzir_bloco(
         self,
         texto,
-        idioma_origem="English",
-        idioma_destino="Brazilian Portuguese"
+        idioma_origem,
+        idioma_destino
     ):
-        """Traduz um texto utilizando o modelo carregado."""
-
-        if self.modelo is None:
-            raise RuntimeError(
-                "O modelo de IA não está carregado."
-            )
+        """Traduz um único bloco de texto."""
 
         prompt = self.montar_prompt(
             texto,
@@ -114,9 +141,39 @@ class TranslationService:
 
         texto_resposta = resposta["choices"][0]["text"]
 
-        traducao = self.extrair_traducao(texto_resposta)
+        return self.extrair_traducao(texto_resposta)
 
-        return traducao
+    def traduzir(
+        self,
+        texto,
+        idioma_origem="English",
+        idioma_destino="Brazilian Portuguese"
+    ):
+        """Traduz textos grandes em blocos menores."""
+
+        if self.modelo is None:
+            raise RuntimeError(
+                "O modelo de IA não está carregado."
+            )
+
+        texto = texto.strip()
+
+        if not texto:
+            raise ValueError("O texto para tradução está vazio.")
+
+        blocos = self.dividir_texto(texto)
+        traducoes = []
+
+        for bloco in blocos:
+            traducao = self.traduzir_bloco(
+                bloco,
+                idioma_origem,
+                idioma_destino
+            )
+
+            traducoes.append(traducao)
+
+        return "\n\n".join(traducoes)
 
     def descarregar_modelo(self):
         """Libera os recursos utilizados pelo modelo."""

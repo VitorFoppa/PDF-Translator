@@ -453,6 +453,56 @@ class MainWindow(QMainWindow):
         # Solicita a tradução sem bloquear a interface.
         self.worker_ia.solicitar_traducao.emit(texto)
 
+    
+
+    def traduzir_pagina_atual(self):
+        """Solicita ao PDF.js a tradução da página atual."""
+
+        self.statusBar().showMessage(
+            "Extraindo texto da página atual..."
+        )
+
+        script = """
+            (() => {
+                if (
+                    !window.PDFTranslatorBridge ||
+                    !window.PDFTranslatorBridge.traduzirPaginaAtual
+                ) {
+                    return "bridge_js_indisponivel";
+                }
+
+                return window.PDFTranslatorBridge.traduzirPaginaAtual();
+            })();
+        """
+
+        def verificar_resultado(resultado):
+            if resultado == "bridge_js_indisponivel":
+                self.statusBar().showMessage(
+                    "Integração JavaScript do PDF Translator indisponível."
+                )
+
+            elif resultado == "comunicacao_indisponivel":
+                self.statusBar().showMessage(
+                    "Aguarde a conexão com o PDF.js."
+                )
+
+            elif resultado == "pdf_indisponivel":
+                self.statusBar().showMessage(
+                    "Abra um PDF antes de traduzir."
+                )
+
+            elif resultado == "iniciado":
+                self.statusBar().showMessage(
+                    "Página extraída. Preparando tradução..."
+                )
+
+        self.visualizador_pdf.page().runJavaScript(
+            script,
+            verificar_resultado
+        )
+
+
+
     # =========================================================
     # MENU SUPERIOR
     # =========================================================
@@ -519,12 +569,14 @@ class MainWindow(QMainWindow):
 
         toolbar.addSeparator()
 
-        botao_traduzir = QPushButton("Traduzir seleção")
-        botao_traduzir.setEnabled(False)
+        botao_traduzir = QPushButton("Traduzir página")
 
         botao_traduzir.setToolTip(
-            "A tradução estará disponível após a implementação "
-            "da seleção de texto."
+            "Traduz todo o conteúdo da página atual do PDF."
+        )
+
+        botao_traduzir.clicked.connect(
+            self.traduzir_pagina_atual
         )
 
         toolbar.addWidget(botao_traduzir)
@@ -636,6 +688,16 @@ class MainWindow(QMainWindow):
         # Recebe o texto enviado pelo JavaScript.
         self.bridge_pdf.texto_recebido.connect(
             self.abrir_menu_traducao
+        )
+
+        # Recebe a página completa e utiliza o mesmo fluxo de tradução.
+        self.bridge_pdf.pagina_recebida.connect(
+            self.preparar_traducao
+        )
+
+        # Recebe possíveis erros na extração do texto.
+        self.bridge_pdf.erro_pagina.connect(
+            lambda mensagem: self.statusBar().showMessage(mensagem)
         )
 
         # Cria o canal de comunicação do Qt.
@@ -881,16 +943,44 @@ class MainWindow(QMainWindow):
     # =========================================================
 
     def closeEvent(self, evento):
-        """Descarrega os recursos antes de fechar a aplicação."""
+        """Encerra a aplicação sem bloquear a interface."""
 
-        if (
-            hasattr(self, "thread_ia")
-            and self.thread_ia.isRunning()
-        ):
-            self.worker_ia.solicitar_encerramento.emit()
-            self.thread_ia.wait()
+        # A thread já terminou: permite fechar a janela.
+        if getattr(self, "_encerramento_finalizado", False):
+            if hasattr(self, "servidor_pdf"):
+                self.servidor_pdf.encerrar()
 
-        if hasattr(self, "servidor_pdf"):
-            self.servidor_pdf.encerrar()
+            evento.accept()
+            return
 
-        evento.accept()
+        # Já existe um encerramento em andamento.
+        if getattr(self, "_encerramento_iniciado", False):
+            evento.ignore()
+            return
+
+        # Se a thread não estiver executando, fecha normalmente.
+        if not hasattr(self, "thread_ia") or not self.thread_ia.isRunning():
+            if hasattr(self, "servidor_pdf"):
+                self.servidor_pdf.encerrar()
+
+            evento.accept()
+            return
+
+        # Solicita o encerramento sem bloquear a interface.
+        self._encerramento_iniciado = True
+
+        self.thread_ia.finished.connect(
+            self._finalizar_fechamento
+        )
+
+        self.worker_ia.solicitar_encerramento.emit()
+
+        # Impede o fechamento até a thread terminar.
+        evento.ignore()
+
+
+    def _finalizar_fechamento(self):
+        """Finaliza a janela depois que a thread de IA terminar."""
+
+        self._encerramento_finalizado = True
+        self.close()

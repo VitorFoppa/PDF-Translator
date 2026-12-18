@@ -53,6 +53,74 @@
     }
 
     /**
+     * Extrai o texto completo da página atual e envia ao Python.
+     */
+    function traduzirPaginaAtual() {
+        if (!comunicacaoPython) {
+            console.warn("Comunicação com Python ainda não está pronta.");
+            return "comunicacao_indisponivel";
+        }
+
+        const aplicacao = window.PDFViewerApplication;
+
+        if (
+            !aplicacao ||
+            !aplicacao.pdfDocument ||
+            !aplicacao.pdfViewer
+        ) {
+            return "pdf_indisponivel";
+        }
+
+        const numeroPagina = aplicacao.pdfViewer.currentPageNumber;
+
+        aplicacao.pdfDocument.getPage(numeroPagina)
+            .then(function (pagina) {
+                return pagina.getTextContent();
+            })
+            .then(function (conteudo) {
+                const texto = conteudo.items
+                    .map(function (item) {
+                        return item.str +
+                            (item.hasEOL ? "\n" : " ");
+                    })
+                    .join("")
+                    .trim();
+
+                if (!texto) {
+                    comunicacaoPython.receber_erro_pagina(
+                        "A página atual não contém texto extraível."
+                    );
+                    return;
+                }
+
+                console.log(
+                    "Página " + numeroPagina +
+                    " extraída. Caracteres: " + texto.length
+                );
+
+                comunicacaoPython.receber_pagina_para_traduzir(
+                    texto
+                );
+            })
+            .catch(function (erro) {
+                console.error("Erro ao extrair página:", erro);
+
+                comunicacaoPython.receber_erro_pagina(
+                    "Erro ao extrair a página: " + erro.message
+                );
+            });
+
+        return "iniciado";
+    }
+
+    /**
+     * Disponibiliza a função para o botão da aplicação Python.
+     */
+    window.PDFTranslatorBridge = {
+        traduzirPaginaAtual: traduzirPaginaAtual
+    };
+
+    /**
      * Conecta os eventos de navegação do PDF.js.
      */
     function conectarEventosNavegacao() {
