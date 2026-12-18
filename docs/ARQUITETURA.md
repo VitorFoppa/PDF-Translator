@@ -233,7 +233,7 @@ O projeto possui suporte a modelos GGUF.
 
 Entre os modelos utilizados durante o desenvolvimento estão:
 
-- Qwen3-0.6B-Q4_K_M.
+- Qwen2.5-0.5B-Instruct-Q4_K_M.
 - Qwen3-0.6B-Instruct-Q4_K_M.
 
 O modelo Instruct é utilizado para as tarefas de tradução, por apresentar comportamento adequado para instruções direcionadas.
