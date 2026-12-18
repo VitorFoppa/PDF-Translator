@@ -292,7 +292,8 @@ class MainWindow(QMainWindow):
         )
 
         self.worker_ia.modelo_descarregado.connect(
-            self.thread_ia.quit
+            self.thread_ia.quit,
+            Qt.ConnectionType.DirectConnection
         )
 
         self.thread_ia.start()
