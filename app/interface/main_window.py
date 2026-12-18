@@ -551,6 +551,20 @@ class MainWindow(QMainWindow):
         painel_leitura = self.criar_painel_leitura()
         painel_traducao = self.criar_painel_traducao()
 
+        # Conecta os controles de navegação do painel ao PDF.js.
+        self.botao_anterior.clicked.connect(
+            self.ir_para_pagina_anterior
+        )
+
+        self.botao_proxima.clicked.connect(
+            self.ir_para_proxima_pagina
+        )
+
+        # Recebe as mudanças de página enviadas pelo PDF.js.
+        self.bridge_pdf.pagina_atualizada.connect(
+            self.atualizar_informacao_pagina
+        )
+
         divisor.addWidget(painel_documento)
         divisor.addWidget(painel_leitura)
         divisor.addWidget(painel_traducao)
@@ -733,6 +747,59 @@ class MainWindow(QMainWindow):
 
         barra.showMessage(
             "Pronto. Nenhum documento aberto."
+        )
+
+    # =========================================================
+    # NAVEGAÇÃO DO DOCUMENTO
+    # =========================================================
+
+    def ir_para_pagina_anterior(self):
+        """Navega para a página anterior do PDF."""
+
+        self.visualizador_pdf.page().runJavaScript("""
+            if (
+                window.PDFViewerApplication &&
+                window.PDFViewerApplication.pdfViewer
+            ) {
+                window.PDFViewerApplication.pdfViewer.previousPage();
+            }
+        """)
+
+    def ir_para_proxima_pagina(self):
+        """Navega para a próxima página do PDF."""
+
+        self.visualizador_pdf.page().runJavaScript("""
+            if (
+                window.PDFViewerApplication &&
+                window.PDFViewerApplication.pdfViewer
+            ) {
+                window.PDFViewerApplication.pdfViewer.nextPage();
+            }
+        """)
+
+    def atualizar_informacao_pagina(
+        self,
+        pagina_atual,
+        total_paginas
+    ):
+        """Atualiza o indicador e os botões de navegação."""
+
+        if total_paginas <= 0:
+            self.informacao_pagina.setText("Página: -- / --")
+            self.botao_anterior.setEnabled(False)
+            self.botao_proxima.setEnabled(False)
+            return
+
+        self.informacao_pagina.setText(
+            f"Página: {pagina_atual} / {total_paginas}"
+        )
+
+        self.botao_anterior.setEnabled(
+            pagina_atual > 1
+        )
+
+        self.botao_proxima.setEnabled(
+            pagina_atual < total_paginas
         )
 
     # =========================================================
