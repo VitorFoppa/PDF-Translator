@@ -61,6 +61,28 @@ class TranslationService:
 
         return prompt
 
+    def extrair_traducao(self, resposta):
+        """Remove blocos de raciocínio e retorna somente a tradução."""
+
+        traducao = resposta.strip()
+
+        # O Qwen3 pode retornar o raciocínio antes da resposta final.
+        if "</think>" in traducao:
+            traducao = traducao.rsplit("</think>", 1)[1].strip()
+
+        elif "<think>" in traducao:
+            raise RuntimeError(
+                "O modelo retornou um bloco de raciocínio "
+                "sem apresentar uma resposta final."
+            )
+
+        if not traducao:
+            raise RuntimeError(
+                "O modelo não retornou uma tradução válida."
+            )
+
+        return traducao
+
     def traduzir(
         self,
         texto,
@@ -90,12 +112,9 @@ class TranslationService:
             ]
         )
 
-        traducao = resposta["choices"][0]["text"].strip()
+        texto_resposta = resposta["choices"][0]["text"]
 
-        if not traducao:
-            raise RuntimeError(
-                "O modelo não retornou uma tradução."
-            )
+        traducao = self.extrair_traducao(texto_resposta)
 
         return traducao
 
