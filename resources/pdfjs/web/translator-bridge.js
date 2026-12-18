@@ -7,9 +7,10 @@
     "use strict";
 
     let comunicacaoPython = null;
+    let eventosNavegacaoConectados = false;
 
     /**
-     * Inicializa o canal de comunicação.
+     * Inicializa o canal de comunicação com Python.
      */
     function iniciarComunicacao() {
         if (typeof QWebChannel === "undefined") {
@@ -38,6 +39,70 @@
     }
 
     /**
+     * Envia a página atual e o total de páginas ao Python.
+     */
+    function enviarInformacaoPagina(paginaAtual, totalPaginas) {
+        if (!comunicacaoPython) {
+            return;
+        }
+
+        comunicacaoPython.atualizar_pagina(
+            paginaAtual,
+            totalPaginas
+        );
+    }
+
+    /**
+     * Conecta os eventos de navegação do PDF.js.
+     */
+    function conectarEventosNavegacao() {
+        if (eventosNavegacaoConectados) {
+            return;
+        }
+
+        const aplicacao = window.PDFViewerApplication;
+
+        if (!aplicacao || !aplicacao.eventBus) {
+            console.error("EventBus do PDF.js não está disponível.");
+            return;
+        }
+
+        eventosNavegacaoConectados = true;
+
+        aplicacao.eventBus.on("pagechanging", function (evento) {
+            enviarInformacaoPagina(
+                evento.pageNumber,
+                aplicacao.pagesCount
+            );
+        });
+
+        aplicacao.eventBus.on("pagesloaded", function () {
+            enviarInformacaoPagina(
+                aplicacao.page,
+                aplicacao.pagesCount
+            );
+        });
+
+        console.log("Eventos de navegação conectados.");
+    }
+
+    /**
+     * Aguarda a inicialização do visualizador.
+     */
+    document.addEventListener("webviewerloaded", function () {
+        const aplicacao = window.PDFViewerApplication;
+
+        if (!aplicacao) {
+            console.error("PDFViewerApplication não encontrada.");
+            return;
+        }
+
+        aplicacao.initializedPromise.then(function () {
+            conectarEventosNavegacao();
+        });
+    });
+
+    /**
      * Intercepta o botão direito do mouse.
      */
     document.addEventListener("contextmenu", function (evento) {
@@ -47,7 +112,6 @@
             return;
         }
 
-        // Impede a abertura do menu padrão do PDF.js.
         evento.preventDefault();
 
         if (!comunicacaoPython) {
