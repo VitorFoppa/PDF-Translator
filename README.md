@@ -108,7 +108,37 @@ Esses valores são referências preliminares, não requisitos mínimos definitiv
 
 ## Instalação e execução
 
-O projeto está em desenvolvimento e ainda não possui instalador `.deb` ou pacote de distribuição. As instruções abaixo descrevem a execução a partir do código-fonte em um ambiente Linux Mint.
+O PDF Translator pode ser instalado por meio de um pacote `.deb` para sistemas Linux Mint baseados em Ubuntu, ou executado diretamente a partir do código-fonte.
+
+### Instalação pelo pacote `.deb`
+
+O pacote disponibilizado nesta versão é destinado a sistemas Linux Mint 22.3 / Ubuntu 24.04 ou compatíveis, com arquitetura amd64 (x86_64).
+
+1. Baixe o arquivo `PDF-Translator-1.0.0-amd64.deb` na seção de Releases do repositório, quando disponibilizado.
+2. Abra um terminal na pasta em que o arquivo foi salvo.
+3. Execute:
+
+```bash
+sudo apt install ./PDF-Translator-1.0.0-amd64.deb
+```
+
+O APT instala o aplicativo e resolve as dependências declaradas pelo pacote.
+
+Após a instalação, abra **PDF Translator** pelo menu de aplicativos do Linux Mint. O programa também pode ser iniciado pelo executável instalado em `/opt/pdf-translator/`.
+
+Os modelos GGUF não são incluídos no pacote `.deb`. Na primeira utilização, abra **Inteligência Artificial → Gerenciador de modelos** para baixar e ativar um modelo compatível. Os modelos são armazenados em `~/.local/share/pdf-translator/models/`, e as configurações em `~/.config/pdf-translator/`.
+
+Para remover o aplicativo:
+
+```bash
+sudo apt remove pdf-translator
+```
+
+A remoção do pacote não apaga os modelos e as configurações armazenados no diretório pessoal do usuário.
+
+### Execução a partir do código-fonte
+
+As instruções abaixo descrevem como executar o projeto em um ambiente Linux Mint.
 
 ### Pré-requisitos
 
@@ -206,9 +236,12 @@ PDF-Translator/
 │   └── Modelos GGUF locais
 │
 ├── resources/
+│   ├── icons/
 │   └── pdfjs/
 │       ├── build/
 │       └── web/
+│
+├── PDF-Translator.spec
 │
 ├── tests/
 │   ├── test_instruct.py
@@ -245,9 +278,8 @@ O escopo inicial do projeto possui as seguintes limitações:
 - Não são utilizados serviços de tradução em nuvem.
 - A qualidade da tradução depende do modelo selecionado.
 - O catálogo de modelos é local e estático nesta versão.
-- Ainda não existe instalador `.deb` ou pacote de distribuição.
-
-O armazenamento definitivo dos modelos em diretório próprio do usuário também está previsto nos requisitos, mas ainda precisa ser implementado. Atualmente, os modelos são procurados no diretório `models/` do projeto.
+- O pacote `.deb` atual é destinado a sistemas Linux Mint 22.3 / Ubuntu 24.04 ou compatíveis, em arquitetura amd64.
+- A instalação pelo pacote `.deb` não inclui os modelos GGUF; eles precisam ser baixados pelo gerenciador integrado.
 
 ## Documentação
 

@@ -20,3 +20,9 @@ build/
 
 # Modelos de IA (arquivos grandes)
 models/*.gguf
+
+# Arquivos gerados pelo empacotamento
+/build/
+/dist/
+/pacote-deb/
+*.deb

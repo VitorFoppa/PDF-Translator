@@ -1,16 +1,35 @@
+
 import json
+import shutil
 from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths
+
+from app.paths import caminho_recurso
 
 
 class ModelManager:
     """Gerencia os modelos GGUF instalados no computador."""
 
+    # Modelo antigo sem Instruct: preservar no disco, mas não utilizar.
+    MODELOS_NAO_SUPORTADOS = {
+        "Qwen3-0.6B-Q4_K_M.gguf",
+    }
+
+    # Ordem de preferência para a primeira inicialização.
+    MODELOS_PREFERIDOS = [
+        "Qwen3-0.6B-Instruct-Q4_K_M.gguf",
+        "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+    ]
+
     def __init__(self):
-        # Diretório de modelos durante o desenvolvimento.
+        # Diretório permanente dos modelos do usuário.
         self.diretorio_modelos = (
-            Path(__file__).resolve().parents[2] / "models"
+            Path.home()
+            / ".local"
+            / "share"
+            / "pdf-translator"
+            / "models"
         )
 
         self.diretorio_modelos.mkdir(
@@ -18,11 +37,11 @@ class ModelManager:
             exist_ok=True
         )
 
-        # Diretório de configurações do usuário.
-        diretorio_configuracao = Path(
-            QStandardPaths.writableLocation(
-                QStandardPaths.StandardLocation.AppConfigLocation
-            )
+        # Diretório permanente das configurações.
+        diretorio_configuracao = (
+            Path.home()
+            / ".config"
+            / "pdf-translator"
         )
 
         diretorio_configuracao.mkdir(
@@ -32,6 +51,63 @@ class ModelManager:
 
         self.arquivo_configuracao = (
             diretorio_configuracao / "config.json"
+        )
+
+        # Migra os dados antigos sem remover os arquivos originais.
+        self.migrar_modelos_antigos()
+        self.migrar_configuracao_antiga()
+
+    def migrar_modelos_antigos(self):
+        """Copia modelos da pasta do projeto para a pasta do usuário."""
+
+        diretorio_antigo = caminho_recurso("models")
+
+        if not diretorio_antigo.is_dir():
+            return
+
+        for origem in diretorio_antigo.glob("*.gguf"):
+            if not origem.is_file():
+                continue
+
+            if origem.name in self.MODELOS_NAO_SUPORTADOS:
+                continue
+
+            destino = self.diretorio_modelos / origem.name
+
+        for origem in diretorio_antigo.glob("*.gguf"):
+            if not origem.is_file():
+                continue
+
+            destino = self.diretorio_modelos / origem.name
+
+            # Não sobrescreve arquivos que já foram migrados.
+            if destino.exists():
+                continue
+
+            shutil.copy2(origem, destino)
+
+    def migrar_configuracao_antiga(self):
+        """Preserva a configuração anterior, se ela existir."""
+
+        if self.arquivo_configuracao.exists():
+            return
+
+        localizacao_antiga = QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.AppConfigLocation
+        )
+
+        if not localizacao_antiga:
+            return
+
+        diretorio_antigo = Path(localizacao_antiga)
+        arquivo_antigo = diretorio_antigo / "config.json"
+
+        if not arquivo_antigo.is_file():
+            return
+
+        shutil.copy2(
+            arquivo_antigo,
+            self.arquivo_configuracao
         )
 
     def carregar_configuracao(self):
@@ -58,6 +134,11 @@ class ModelManager:
     def salvar_configuracao(self, configuracao):
         """Salva as configurações em formato JSON."""
 
+        self.arquivo_configuracao.parent.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
         arquivo_temporario = self.arquivo_configuracao.with_suffix(
             ".tmp"
         )
@@ -78,16 +159,18 @@ class ModelManager:
         )
 
     def listar_modelos(self):
-        """Retorna os modelos GGUF encontrados no computador."""
+        """Retorna os modelos GGUF suportados encontrados."""
 
         modelos = []
-
         modelo_ativo = self.obter_modelo_ativo()
 
         for arquivo in sorted(
             self.diretorio_modelos.glob("*.gguf")
         ):
             if not arquivo.is_file():
+                continue
+
+            if arquivo.name in self.MODELOS_NAO_SUPORTADOS:
                 continue
 
             tamanho_bytes = arquivo.stat().st_size
@@ -110,10 +193,13 @@ class ModelManager:
         """Retorna o caminho do modelo atualmente selecionado."""
 
         configuracao = self.carregar_configuracao()
-
         nome_modelo = configuracao.get("modelo_ativo")
 
-        if nome_modelo:
+        if (
+            isinstance(nome_modelo, str)
+            and nome_modelo not in self.MODELOS_NAO_SUPORTADOS
+            and Path(nome_modelo).name == nome_modelo
+        ):
             caminho = self.diretorio_modelos / nome_modelo
 
             if (
@@ -124,13 +210,9 @@ class ModelManager:
             ):
                 return caminho
 
-        # Preferência inicial pelo modelo Instruct já testado.
-        modelos_preferidos = [
-            "Qwen3-0.6B-Instruct-Q4_K_M.gguf",
-            "Qwen3-0.6B-Q4_K_M.gguf"
-        ]
-
-        for nome in modelos_preferidos:
+        # Seleciona um modelo Instruct conhecido se ainda não houver
+        # uma seleção válida salva na configuração.
+        for nome in self.MODELOS_PREFERIDOS:
             caminho = self.diretorio_modelos / nome
 
             if caminho.is_file():
@@ -143,6 +225,12 @@ class ModelManager:
 
         if Path(nome_modelo).name != nome_modelo:
             raise ValueError("Nome de modelo inválido.")
+
+        if nome_modelo in self.MODELOS_NAO_SUPORTADOS:
+            raise ValueError(
+                "Este modelo não é suportado para tradução. "
+                "Utilize uma versão Instruct."
+            )
 
         caminho = self.diretorio_modelos / nome_modelo
 
@@ -166,6 +254,12 @@ class ModelManager:
 
         if Path(nome_modelo).name != nome_modelo:
             raise ValueError("Nome de modelo inválido.")
+
+        if nome_modelo in self.MODELOS_NAO_SUPORTADOS:
+            raise ValueError(
+                "Este modelo legado não pode ser removido "
+                "pelo gerenciador."
+            )
 
         caminho = self.diretorio_modelos / nome_modelo
 

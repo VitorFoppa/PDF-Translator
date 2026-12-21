@@ -33,6 +33,7 @@ from app.interface.translation_popup import TranslationPopup
 from app.pdf.bridge import PDFTranslatorBridge
 from app.pdf.local_server import LocalPDFServer
 from app.interface.model_manager_window import ModelManagerWindow
+from app.paths import caminho_recurso
 
 
 class MainWindow(QMainWindow):
@@ -114,9 +115,7 @@ class MainWindow(QMainWindow):
 
         # Inicializa o servidor local do PDF.js.
         self.servidor_pdf = LocalPDFServer(
-            Path(__file__).resolve().parents[2]
-            / "resources"
-            / "pdfjs"
+            caminho_recurso("resources", "pdfjs")
         )
 
         self.url_servidor = self.servidor_pdf.iniciar()
