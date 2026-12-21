@@ -114,7 +114,7 @@ O PDF Translator pode ser instalado por meio de um pacote `.deb` para sistemas L
 
 O pacote disponibilizado nesta versão é destinado a sistemas Linux Mint 22.3 / Ubuntu 24.04 ou compatíveis, com arquitetura amd64 (x86_64).
 
-1. Baixe o arquivo `PDF-Translator-1.0.0-amd64.deb` na seção de Releases do repositório, quando disponibilizado.
+1. [Baixe o instalador na Release v1.0.0](https://github.com/VitorFoppa/PDF-Translator/releases/tag/v1.0.0).
 2. Abra um terminal na pasta em que o arquivo foi salvo.
 3. Execute:
 
