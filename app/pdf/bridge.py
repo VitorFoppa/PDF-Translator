@@ -1,4 +1,3 @@
-
 from PySide6.QtCore import QObject, Signal, Slot
 
 
@@ -8,11 +7,14 @@ class PDFTranslatorBridge(QObject):
     texto_recebido = Signal(str)
     pagina_atualizada = Signal(int, int)
 
-    # Novo sinal para enviar a página completa à tradução.
+    # Envia o conteúdo completo de uma página para tradução.
     pagina_recebida = Signal(str)
 
-    # Sinal para informar problemas na extração da página.
+    # Informa problemas na extração de texto.
     erro_pagina = Signal(str)
+
+    # Solicita OCR de uma página sem texto nativo.
+    ocr_solicitado = Signal(int)
 
     @Slot(str)
     def receber_texto_selecionado(self, texto):
@@ -41,6 +43,13 @@ class PDFTranslatorBridge(QObject):
         """Recebe erros durante a extração da página."""
 
         self.erro_pagina.emit(mensagem)
+
+    @Slot(int)
+    def solicitar_ocr_pagina(self, numero_pagina):
+        """Solicita o reconhecimento OCR de uma página."""
+
+        if numero_pagina > 0:
+            self.ocr_solicitado.emit(numero_pagina)
 
     @Slot(int, int)
     def atualizar_pagina(self, pagina_atual, total_paginas):

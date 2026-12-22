@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from app.ai.translation_worker import TranslationWorker
 from app.interface.translation_popup import TranslationPopup
 from app.pdf.bridge import PDFTranslatorBridge
+from app.pdf.ocr_worker import OCRWorker
 from app.pdf.local_server import LocalPDFServer
 from app.interface.model_manager_window import ModelManagerWindow
 from app.paths import caminho_recurso
@@ -112,6 +113,7 @@ class MainWindow(QMainWindow):
 
         self.arquivo_pdf = None
         self.janela_traducao = None
+        self.pagina_atual = 0
 
         # Inicializa o servidor local do PDF.js.
         self.servidor_pdf = LocalPDFServer(
@@ -234,8 +236,9 @@ class MainWindow(QMainWindow):
 
         self.troca_modelo_em_andamento = False
 
-        # Inicia a IA somente depois de criar a interface.
+        # Inicia os workers somente depois de criar a interface.
         self.iniciar_worker_ia()
+        self.iniciar_worker_ocr()
 
     # =========================================================
     # INTELIGÊNCIA ARTIFICIAL
@@ -296,6 +299,31 @@ class MainWindow(QMainWindow):
         )
 
         self.thread_ia.start()
+
+    def iniciar_worker_ocr(self):
+        """Inicia a thread independente de reconhecimento OCR."""
+
+        self.thread_ocr = QThread(self)
+
+        self.worker_ocr = OCRWorker()
+        self.worker_ocr.moveToThread(self.thread_ocr)
+
+        # Recebe o resultado do reconhecimento.
+        self.worker_ocr.ocr_concluido.connect(
+            self.ocr_concluido
+        )
+
+        # Recebe falhas do reconhecimento.
+        self.worker_ocr.erro_ocorrido.connect(
+            self.ocr_falhou
+        )
+
+        # Libera o worker quando a thread terminar.
+        self.thread_ocr.finished.connect(
+            self.worker_ocr.deleteLater
+        )
+
+        self.thread_ocr.start()
 
     def modelo_ia_pronto(self):
         """Atualiza a interface quando o modelo estiver carregado."""
@@ -699,6 +727,11 @@ class MainWindow(QMainWindow):
             lambda mensagem: self.statusBar().showMessage(mensagem)
         )
 
+        # Encaminha solicitações de OCR para o worker independente.
+        self.bridge_pdf.ocr_solicitado.connect(
+            self.solicitar_ocr_pagina
+        )
+
         # Cria o canal de comunicação do Qt.
         self.canal_web = QWebChannel(
             self.visualizador_pdf.page()
@@ -811,6 +844,69 @@ class MainWindow(QMainWindow):
             "Pronto. Nenhum documento aberto."
         )
 
+    def solicitar_ocr_pagina(self, numero_pagina):
+        """Solicita OCR para a página indicada pelo PDF.js."""
+
+        if self.arquivo_pdf is None:
+            self.statusBar().showMessage(
+                "Nenhum documento PDF está aberto."
+            )
+            return
+
+        if not self.thread_ocr.isRunning():
+            self.statusBar().showMessage(
+                "O serviço OCR não está disponível."
+            )
+            return
+
+        caminho = str(self.arquivo_pdf)
+
+        self.statusBar().showMessage(
+            f"Reconhecendo texto da página {numero_pagina}..."
+        )
+
+        self.worker_ocr.solicitar_ocr.emit(
+            caminho,
+            numero_pagina,
+        )
+
+    def ocr_concluido(self, caminho_pdf, numero_pagina, texto):
+        """Recebe o texto reconhecido e encaminha para tradução."""
+
+        if self.arquivo_pdf is None:
+            return
+
+        if str(self.arquivo_pdf) != caminho_pdf:
+            return
+
+        if self.pagina_atual != numero_pagina:
+            self.statusBar().showMessage(
+                "Resultado OCR descartado: a página mudou."
+            )
+            return
+
+        self.statusBar().showMessage(
+            f"OCR concluído na página {numero_pagina}."
+        )
+
+        self.preparar_traducao(texto)
+
+    def ocr_falhou(self, caminho_pdf, numero_pagina, mensagem):
+        """Apresenta falhas do reconhecimento OCR."""
+
+        if self.arquivo_pdf is None:
+            return
+
+        if str(self.arquivo_pdf) != caminho_pdf:
+            return
+
+        if self.pagina_atual != numero_pagina:
+            return
+
+        self.statusBar().showMessage(
+            f"Falha no OCR da página {numero_pagina}: {mensagem}"
+        )
+
     # =========================================================
     # NAVEGAÇÃO DO DOCUMENTO
     # =========================================================
@@ -845,6 +941,8 @@ class MainWindow(QMainWindow):
         total_paginas
     ):
         """Atualiza o indicador e os botões de navegação."""
+
+        self.pagina_atual = pagina_atual if total_paginas > 0 else 0
 
         if total_paginas <= 0:
             self.informacao_pagina.setText("Página: -- / --")
@@ -882,6 +980,7 @@ class MainWindow(QMainWindow):
             return
 
         self.arquivo_pdf = Path(caminho).resolve()
+        self.pagina_atual = 0
 
         nome = self.arquivo_pdf.name
 
@@ -942,9 +1041,8 @@ class MainWindow(QMainWindow):
     # =========================================================
 
     def closeEvent(self, evento):
-        """Encerra a aplicação sem bloquear a interface."""
+        """Encerra a aplicação aguardando as threads de IA e OCR."""
 
-        # A thread já terminou: permite fechar a janela.
         if getattr(self, "_encerramento_finalizado", False):
             if hasattr(self, "servidor_pdf"):
                 self.servidor_pdf.encerrar()
@@ -952,34 +1050,64 @@ class MainWindow(QMainWindow):
             evento.accept()
             return
 
-        # Já existe um encerramento em andamento.
         if getattr(self, "_encerramento_iniciado", False):
             evento.ignore()
             return
 
-        # Se a thread não estiver executando, fecha normalmente.
-        if not hasattr(self, "thread_ia") or not self.thread_ia.isRunning():
+        threads_ativas = []
+
+        if hasattr(self, "thread_ia") and self.thread_ia.isRunning():
+            threads_ativas.append(self.thread_ia)
+
+        if hasattr(self, "thread_ocr") and self.thread_ocr.isRunning():
+            threads_ativas.append(self.thread_ocr)
+
+        if not threads_ativas:
             if hasattr(self, "servidor_pdf"):
                 self.servidor_pdf.encerrar()
 
             evento.accept()
             return
 
-        # Solicita o encerramento sem bloquear a interface.
         self._encerramento_iniciado = True
 
-        self.thread_ia.finished.connect(
-            self._finalizar_fechamento
-        )
+        # Aguarda a finalização de todas as threads ativas.
+        for thread in threads_ativas:
+            thread.finished.connect(
+                self._verificar_threads_encerradas
+            )
 
-        self.worker_ia.solicitar_encerramento.emit()
+        # Solicita o encerramento da IA.
+        if hasattr(self, "thread_ia") and self.thread_ia.isRunning():
+            self.worker_ia.solicitar_encerramento.emit()
 
-        # Impede o fechamento até a thread terminar.
+        # A thread OCR termina após concluir o processamento atual.
+        if hasattr(self, "thread_ocr") and self.thread_ocr.isRunning():
+            self.thread_ocr.quit()
+
         evento.ignore()
 
+    def _verificar_threads_encerradas(self):
+        """Verifica se todas as threads terminaram."""
+
+        ia_ativa = (
+            hasattr(self, "thread_ia")
+            and self.thread_ia.isRunning()
+        )
+
+        ocr_ativo = (
+            hasattr(self, "thread_ocr")
+            and self.thread_ocr.isRunning()
+        )
+
+        if not ia_ativa and not ocr_ativo:
+            self._finalizar_fechamento()
 
     def _finalizar_fechamento(self):
-        """Finaliza a janela depois que a thread de IA terminar."""
+        """Fecha a janela depois que todas as threads terminarem."""
+
+        if getattr(self, "_encerramento_finalizado", False):
+            return
 
         self._encerramento_finalizado = True
         self.close()

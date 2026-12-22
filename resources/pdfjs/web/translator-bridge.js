@@ -87,8 +87,13 @@
                     .trim();
 
                 if (!texto) {
-                    comunicacaoPython.receber_erro_pagina(
-                        "A página atual não contém texto extraível."
+                    console.log(
+                        "Página " + numeroPagina +
+                        " sem texto nativo. Solicitando OCR."
+                    );
+
+                    comunicacaoPython.solicitar_ocr_pagina(
+                        numeroPagina
                     );
                     return;
                 }
