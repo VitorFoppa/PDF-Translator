@@ -8,11 +8,33 @@ A execução dos modelos é realizada por meio do `llama.cpp`, integrado à apli
 
 Os modelos são armazenados localmente e gerenciados pelo próprio aplicativo.
 
-## 2. Modelos disponíveis
+O reconhecimento OCR é um componente separado: utiliza Tesseract e ferramentas Poppler, não os modelos GGUF.
+
+## 2. Separação entre OCR e tradução
+
+O reconhecimento de texto e a tradução são etapas independentes dentro da arquitetura do PDF-Translator.
+
+- **OCR:** utiliza o Tesseract para reconhecer caracteres em imagens de documentos digitalizados.
+- **Tradução:** utiliza modelos de linguagem GGUF por meio do `llama.cpp`.
+
+O fluxo de processamento de uma página digitalizada é:
+
+1. Verificar se a página possui texto nativo.
+2. Se não houver texto nativo, tentar extrair imagens incorporadas ao PDF.
+3. Executar OCR local sobre as imagens extraídas.
+4. Quando necessário, utilizar a renderização da página como alternativa.
+5. Encaminhar o texto reconhecido ao serviço de tradução.
+6. Exibir o resultado na interface.
+
+O Tesseract não utiliza os modelos GGUF e não depende do modelo de tradução estar carregado para realizar o reconhecimento.
+
+Da mesma forma, documentos com camada textual nativa podem ser traduzidos sem executar OCR.
+
+## 3. Modelos disponíveis
 
 Atualmente, o projeto possui dois modelos destinados à utilização no sistema.
 
-### 2.1. Qwen2.5 0.5B Instruct
+### 3.1. Qwen2.5 0.5B Instruct
 
 **Arquivo:** `qwen2.5-0.5b-instruct-q4_k_m.gguf`
 
@@ -26,7 +48,7 @@ Atualmente, o projeto possui dois modelos destinados à utilização no sistema.
 
 Sua utilização permite avaliar alternativas leves para execução local em computadores com recursos limitados.
 
-### 2.2. Qwen3 0.6B Instruct
+### 3.2. Qwen3 0.6B Instruct
 
 **Arquivo:** `Qwen3-0.6B-Instruct-Q4_K_M.gguf`
 
@@ -62,7 +84,7 @@ Os testes foram realizados em um computador com processador Intel Core i5-2410M,
 
 Os tempos são referências obtidas no ambiente de desenvolvimento e podem variar conforme o hardware, o tamanho do texto e as configurações de execução.
 
-## 3. Formato e quantização
+## 4. Formato e quantização
 
 Os modelos utilizados possuem o formato GGUF, desenvolvido para armazenar modelos de linguagem de maneira adequada à execução local.
 
@@ -70,7 +92,7 @@ A quantização Q4_K_M reduz o tamanho dos modelos e o consumo de memória em co
 
 Essa característica é importante para o PDF-Translator, que tem como objetivo funcionar em computadores com recursos de hardware limitados.
 
-## 4. Gerenciamento dos modelos
+## 5. Gerenciamento dos modelos
 
 O PDF-Translator possui um gerenciador interno de modelos.
 
@@ -81,12 +103,13 @@ Suas responsabilidades incluem:
 - Permitir o gerenciamento dos arquivos locais.
 - Identificar o modelo ativo.
 - Carregar o modelo selecionado para utilização na tradução.
+- Realizar downloads e validar a integridade dos arquivos.
 
 O gerenciamento é realizado pela própria aplicação, sem exigir a instalação de ferramentas externas para administrar os modelos.
 
-## 5. Armazenamento
+## 6. Armazenamento
 
-Durante o desenvolvimento, os arquivos dos modelos estão organizados no diretório:
+Durante o desenvolvimento, os arquivos dos modelos podem estar organizados no diretório:
 
 ```text
 PDF-Translator/
@@ -95,11 +118,11 @@ PDF-Translator/
     └── Qwen3-0.6B-Instruct-Q4_K_M.gguf
 ```
 
+Na instalação distribuída, o aplicativo utiliza o diretório de dados do usuário configurado pelo gerenciador de modelos.
+
 Os modelos são arquivos binários de grande tamanho e não devem ser incorporados diretamente ao controle de versão do código-fonte.
 
-A aplicação deverá utilizar um diretório apropriado para armazenamento dos modelos no ambiente do usuário na versão distribuída.
-
-## 6. Execução local e privacidade
+## 7. Execução local e privacidade
 
 O processamento das traduções ocorre localmente, utilizando os modelos instalados no computador.
 
@@ -112,7 +135,9 @@ Essa abordagem oferece as seguintes vantagens:
 
 A disponibilidade de conexão com a internet pode ser necessária para baixar modelos ou obter atualizações, mas não para executar traduções com modelos já instalados.
 
-## 7. Considerações sobre compatibilidade
+O OCR também é executado localmente, mas utiliza o Tesseract e ferramentas Poppler, não os modelos GGUF.
+
+## 8. Considerações sobre compatibilidade
 
 A qualidade e a velocidade das traduções dependem de fatores como:
 
@@ -126,7 +151,7 @@ Modelos menores favorecem o funcionamento em computadores modestos, mas podem ap
 
 Por esse motivo, os modelos devem ser avaliados considerando tanto a qualidade da tradução quanto o consumo de recursos.
 
-## 8. Evolução dos modelos
+## 9. Evolução dos modelos
 
 A arquitetura do PDF-Translator permite a inclusão de novos modelos compatíveis com GGUF.
 

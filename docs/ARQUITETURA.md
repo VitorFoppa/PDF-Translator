@@ -6,11 +6,15 @@ O PDF-Translator é uma aplicação desktop desenvolvida em Python, com interfac
 
 A aplicação integra um visualizador de PDF baseado em PDF.js com um mecanismo de tradução local implementado por meio de `llama-cpp-python`, permitindo que o usuário selecione trechos de um documento e solicite sua tradução sem depender de serviços externos.
 
+Além da tradução de documentos com camada de texto nativa, a aplicação possui um sistema de Reconhecimento Óptico de Caracteres (OCR), que permite identificar e traduzir o conteúdo de páginas digitalizadas que não possuem texto selecionável.
+
+O OCR utiliza ferramentas locais do Poppler e o Tesseract, sem depender dos modelos GGUF utilizados pelo mecanismo de tradução.
+
 A arquitetura foi planejada considerando:
 
-- Execução completamente local da tradução.
+- Execução completamente local da tradução e do reconhecimento OCR.
 - Baixo consumo de recursos computacionais.
-- Separação de responsabilidades entre interface, leitura de documentos e inteligência artificial.
+- Separação de responsabilidades entre interface, leitura de documentos, reconhecimento de texto e inteligência artificial.
 - Gerenciamento interno dos modelos de linguagem.
 - Comunicação entre Python e JavaScript.
 - Processamento assíncrono para evitar bloqueios na interface.
@@ -26,8 +30,10 @@ A arquitetura foi planejada considerando:
 | PDF.js | Renderização e interação com documentos PDF |
 | QWebChannel | Comunicação entre Python e JavaScript |
 | llama-cpp-python | Execução local dos modelos GGUF |
-| CMake | Configuração da compilação de dependências |
 | GGUF | Formato dos modelos de linguagem |
+| Poppler | Extração de texto, imagens e renderização de PDFs |
+| Tesseract OCR | Reconhecimento óptico de caracteres |
+| CMake | Configuração da compilação de dependências |
 
 ---
 
@@ -63,6 +69,7 @@ Principais responsabilidades:
 - Estabelecer a comunicação utilizando QWebChannel.
 - Receber textos selecionados no PDF.
 - Encaminhar solicitações de tradução.
+- Solicitar o reconhecimento OCR quando necessário.
 - Devolver os resultados para a interface.
 - Coordenar a interação entre os componentes Python e JavaScript.
 
@@ -76,6 +83,8 @@ Principais responsabilidades:
 - Gerenciar o carregamento dos modelos.
 - Controlar o processamento assíncrono.
 - Coordenar downloads e operações relacionadas aos modelos.
+- Extrair texto nativo dos documentos.
+- Coordenar o reconhecimento OCR de páginas digitalizadas.
 - Centralizar regras de negócio.
 
 **4. Camada de inteligência artificial**
@@ -92,7 +101,24 @@ Principais responsabilidades:
 
 Tecnologia principal: llama-cpp-python.
 
-**5. Camada de gerenciamento de modelos**
+**5. Camada de reconhecimento OCR**
+
+Responsável por reconhecer textos presentes em imagens incorporadas aos documentos PDF.
+
+Principais responsabilidades:
+
+- Verificar a disponibilidade das ferramentas externas.
+- Validar arquivos PDF e páginas solicitadas.
+- Identificar a existência de texto nativo.
+- Extrair imagens incorporadas aos documentos.
+- Executar o Tesseract para reconhecimento de caracteres.
+- Utilizar a renderização da página como alternativa quando necessário.
+- Organizar o texto reconhecido em palavras, linhas e parágrafos.
+- Gerenciar arquivos temporários durante o processamento.
+
+Tecnologias principais: Poppler e Tesseract OCR.
+
+**6. Camada de gerenciamento de modelos**
 
 Responsável pelo ciclo de vida dos modelos de Inteligência Artificial.
 
@@ -104,6 +130,8 @@ Principais responsabilidades:
 - Validar arquivos baixados.
 - Controlar o modelo ativo.
 - Permitir a seleção de modelos disponíveis.
+
+O gerenciamento de modelos GGUF é independente do serviço de reconhecimento OCR.
 
 ---
 
@@ -121,8 +149,9 @@ O módulo principal prepara o ambiente gráfico e inicializa os componentes nece
 4. O visualizador PDF.js é carregado no Qt WebEngine.
 5. O QWebChannel estabelece a comunicação entre Python e JavaScript.
 6. Os serviços necessários são inicializados.
-7. O gerenciamento de modelos verifica os modelos disponíveis.
-8. A interface fica disponível para utilização.
+7. Os workers de processamento são preparados.
+8. O gerenciamento de modelos verifica os modelos disponíveis.
+9. A interface fica disponível para utilização.
 
 ### 3.2 Responsabilidades da inicialização
 
@@ -130,7 +159,9 @@ A inicialização deve evitar carregar desnecessariamente componentes pesados.
 
 O modelo de Inteligência Artificial não precisa ser carregado durante a abertura da interface. Seu carregamento deve ocorrer conforme a necessidade de utilização da tradução.
 
-Essa abordagem reduz o tempo de inicialização e evita consumo desnecessário de memória.
+O serviço OCR também não executa o reconhecimento de documentos automaticamente durante a inicialização. O processamento é solicitado somente quando necessário, evitando operações desnecessárias.
+
+Essa abordagem reduz o tempo de inicialização e evita consumo desnecessário de memória e processamento.
 
 ---
 
@@ -148,6 +179,7 @@ O PDF.js é executado em um componente Qt WebEngine, permitindo utilizar recurso
 - Disponibilizar seleção de texto.
 - Preservar a interação com o documento.
 - Identificar o texto selecionado pelo usuário.
+- Identificar solicitações de tradução de páginas.
 
 ### 4.2 Comunicação com Python
 
@@ -159,17 +191,18 @@ O JavaScript identifica o texto selecionado e encaminha essa informação para o
 
 O Python recebe o conteúdo e disponibiliza o texto para os componentes responsáveis pela tradução.
 
+O mesmo mecanismo é utilizado para solicitar o reconhecimento OCR quando uma página não possui conteúdo textual nativo disponível.
+
 ### 4.3 Fluxo de comunicação
 
-1. O usuário seleciona um trecho do PDF.
-2. O JavaScript identifica a seleção.
-3. O texto é encaminhado pelo QWebChannel.
-4. O Python recebe o conteúdo selecionado.
-5. A interface disponibiliza a opção de tradução.
-6. O usuário solicita a tradução.
-7. A solicitação é encaminhada ao serviço de tradução.
+1. O usuário seleciona um trecho do PDF ou solicita a tradução de uma página.
+2. O JavaScript identifica a ação.
+3. O texto selecionado ou a solicitação de OCR é encaminhado pelo QWebChannel.
+4. O Python recebe a informação.
+5. A aplicação direciona a solicitação ao serviço correspondente.
+6. O resultado é encaminhado à interface para apresentação.
 
-Essa separação permite que o visualizador continue responsável pela leitura do documento, enquanto o Python controla as operações da aplicação.
+Essa separação permite que o visualizador continue responsável pela leitura e interação com o documento, enquanto o Python controla as operações da aplicação.
 
 ---
 
@@ -177,7 +210,7 @@ Essa separação permite que o visualizador continue responsável pela leitura d
 
 O sistema de tradução utiliza modelos de linguagem executados localmente por meio de llama-cpp-python.
 
-A tradução é realizada a partir do texto selecionado pelo usuário, sem necessidade de enviar o conteúdo para servidores externos.
+A tradução é realizada a partir do texto selecionado pelo usuário ou do conteúdo textual extraído de uma página, sem necessidade de enviar o conteúdo para servidores externos.
 
 ### 5.1 Serviço de tradução
 
@@ -193,6 +226,8 @@ Suas responsabilidades incluem:
 - Retornar a tradução.
 
 O serviço também deve tratar erros relacionados ao carregamento do modelo e à geração de texto.
+
+O serviço de tradução recebe texto puro e não depende diretamente da origem desse conteúdo. Dessa forma, pode processar tanto textos extraídos diretamente do PDF quanto textos reconhecidos pelo OCR.
 
 ### 5.2 Processamento local
 
@@ -242,9 +277,84 @@ A arquitetura deve permitir a inclusão de novos modelos sem exigir alterações
 
 ---
 
-## 6. Processamento Assíncrono
+## 6. Sistema de Reconhecimento OCR
 
-A execução de modelos de linguagem pode consumir recursos computacionais e apresentar tempos de resposta relativamente elevados.
+O sistema OCR permite reconhecer textos presentes em páginas digitalizadas ou imagens incorporadas aos documentos PDF.
+
+O reconhecimento é realizado localmente utilizando ferramentas do Poppler e o Tesseract OCR.
+
+O OCR e a tradução são processos independentes: o primeiro transforma conteúdo presente em imagens em texto; o segundo utiliza modelos GGUF para traduzir esse conteúdo.
+
+### 6.1 Serviço OCR
+
+O módulo `app/pdf/ocr_service.py` centraliza as operações de extração e reconhecimento de texto.
+
+Suas responsabilidades incluem:
+
+- Verificar a existência das ferramentas externas necessárias.
+- Validar o arquivo PDF e o número da página.
+- Tentar extrair texto nativo antes de executar OCR.
+- Extrair imagens incorporadas ao PDF utilizando Poppler.
+- Executar o Tesseract para reconhecimento de caracteres.
+- Utilizar a renderização da página como alternativa quando necessário.
+- Organizar o texto reconhecido em palavras, linhas e parágrafos.
+- Gerenciar arquivos temporários durante o processamento.
+
+O serviço prioriza a extração de imagens incorporadas ao documento. Quando não consegue obter texto por esse caminho, pode recorrer à renderização da página para executar o reconhecimento.
+
+### 6.2 Dependências externas
+
+O reconhecimento OCR utiliza ferramentas externas:
+
+| Ferramenta | Responsabilidade |
+|---|---|
+| `pdftotext` | Extração de texto nativo |
+| `pdfimages` | Extração de imagens incorporadas |
+| `pdftoppm` | Renderização de páginas |
+| `pdfinfo` | Consulta de informações do PDF |
+| `tesseract` | Reconhecimento óptico de caracteres |
+
+Os idiomas configurados inicialmente são português (`por`) e inglês (`eng`).
+
+Essas ferramentas são dependências de sistema e não fazem parte das dependências Python definidas em `requirements.txt`.
+
+### 6.3 Reconhecimento estruturado
+
+Além do texto reconhecido, o serviço possui suporte à extração de informações estruturadas por meio da saída TSV do Tesseract.
+
+Essas informações podem incluir:
+
+- Texto de cada palavra.
+- Coordenadas de cada palavra na imagem.
+- Largura e altura das regiões reconhecidas.
+- Confiança do reconhecimento.
+- Identificação de blocos, parágrafos e linhas.
+
+O serviço organiza os resultados em palavras, linhas e parágrafos.
+
+Essa estrutura permite futuras melhorias relacionadas à localização do texto reconhecido e à criação de uma camada OCR sobre o documento.
+
+### 6.4 Processamento por página
+
+O OCR é executado sob demanda, por página.
+
+A aplicação não inicia automaticamente o reconhecimento de todas as páginas do documento.
+
+Essa estratégia reduz o consumo de recursos e permite que o usuário solicite o processamento somente das páginas necessárias.
+
+### 6.5 Arquivos temporários
+
+Durante o reconhecimento, o serviço pode extrair imagens ou gerar arquivos intermediários para processamento.
+
+Esses arquivos são mantidos em diretórios temporários e removidos automaticamente ao término da operação.
+
+O objetivo é evitar o acúmulo de arquivos desnecessários no sistema do usuário.
+
+---
+
+## 7. Processamento Assíncrono
+
+A execução de modelos de linguagem e o reconhecimento OCR podem consumir recursos computacionais e apresentar tempos de resposta relativamente elevados.
 
 Por esse motivo, operações demoradas não devem bloquear a interface gráfica.
 
@@ -254,15 +364,21 @@ A aplicação utiliza processamento em segundo plano para operações que podem 
 - Carregamento de modelos.
 - Download de modelos.
 - Operações de validação de arquivos.
+- Reconhecimento OCR de páginas.
 
-### 6.1 Objetivos
+### 7.1 Objetivos
 
 - Manter a interface responsiva.
 - Evitar congelamentos durante a inferência.
+- Evitar bloqueios durante o reconhecimento OCR.
 - Permitir a atualização dos estados de processamento.
 - Retornar resultados à interface por mecanismos seguros de comunicação entre threads.
 
-### 6.2 Fluxo de tradução assíncrona
+### 7.2 Processamento da tradução
+
+O processamento de tradução utiliza um worker independente para executar operações relacionadas à inferência.
+
+Fluxo:
 
 1. O usuário solicita uma tradução.
 2. A interface encaminha o texto ao serviço responsável.
@@ -272,17 +388,32 @@ A aplicação utiliza processamento em segundo plano para operações que podem 
 6. A interface recebe a tradução.
 7. O resultado é apresentado ao usuário.
 
-A interface gráfica permanece responsável pela apresentação, enquanto a thread de processamento executa a operação solicitada.
+### 7.3 Processamento do OCR
+
+O reconhecimento OCR utiliza o módulo `app/pdf/ocr_worker.py`, executado em uma thread independente.
+
+O worker recebe a solicitação de reconhecimento, executa o serviço OCR e retorna o resultado à janela principal.
+
+Fluxo:
+
+1. A janela principal recebe uma solicitação de OCR.
+2. A solicitação é encaminhada ao worker OCR.
+3. O serviço realiza a extração e o reconhecimento do texto.
+4. O worker emite o resultado ou uma mensagem de erro.
+5. A janela principal recebe a resposta.
+6. O texto reconhecido é encaminhado ao fluxo de tradução de páginas.
+
+O processamento OCR permanece separado do worker de tradução, evitando misturar responsabilidades e permitindo que cada operação tenha seu próprio ciclo de execução.
 
 ---
 
-## 7. Gerenciamento de Modelos
+## 8. Gerenciamento de Modelos
 
 O gerenciamento de modelos é um componente independente da aplicação, responsável por controlar os modelos de Inteligência Artificial disponíveis.
 
 O objetivo é permitir que o usuário instale, selecione e utilize modelos sem precisar recorrer a gerenciadores externos.
 
-### 7.1 Catálogo de modelos
+### 8.1 Catálogo de modelos
 
 O catálogo centraliza as informações dos modelos disponibilizados pela aplicação.
 
@@ -299,7 +430,7 @@ As informações podem incluir:
 
 A separação entre catálogo e gerenciamento permite adicionar novos modelos sem modificar a lógica principal de tradução.
 
-### 7.2 Identificação dos modelos instalados
+### 8.2 Identificação dos modelos instalados
 
 O gerenciador verifica os arquivos disponíveis no diretório de modelos.
 
@@ -307,7 +438,7 @@ A partir dessa verificação, identifica quais modelos estão instalados e dispo
 
 A identificação deve considerar os arquivos esperados e as informações definidas no catálogo.
 
-### 7.3 Download de modelos
+### 8.3 Download de modelos
 
 O gerenciamento de downloads é responsável por obter os arquivos GGUF a partir das fontes definidas no catálogo.
 
@@ -323,7 +454,7 @@ O processo deve:
 
 Operações de download devem ocorrer em segundo plano.
 
-### 7.4 Ativação de modelos
+### 8.4 Ativação de modelos
 
 A ativação determina qual modelo será utilizado pelo serviço de tradução.
 
@@ -331,7 +462,7 @@ O gerenciamento deve garantir que o modelo selecionado esteja instalado e dispon
 
 Quando necessário, o modelo anterior deve ser liberado antes da disponibilização do novo modelo.
 
-### 7.5 Interface de gerenciamento
+### 8.5 Interface de gerenciamento
 
 A interface de gerenciamento permite ao usuário:
 
@@ -346,11 +477,11 @@ A interface não deve executar diretamente operações de inferência. Sua respo
 
 ---
 
-## 8. Fluxo Completo de Tradução
+## 9. Fluxo Completo de Tradução
 
 O fluxo abaixo representa a comunicação entre os principais componentes durante uma tradução.
 
-### 8.1 Etapas
+### 9.1 Tradução de texto selecionado
 
 **Etapa 1 — Seleção**
 
@@ -380,7 +511,28 @@ O resultado da inferência é encaminhado ao serviço de tradução.
 
 A interface recebe o resultado e apresenta a tradução em seu componente de exibição.
 
-### 8.2 Representação simplificada
+### 9.2 Tradução de página com OCR
+
+Quando o usuário solicita a tradução de uma página, a aplicação verifica se existe conteúdo textual nativo disponível.
+
+Se não houver texto nativo, o reconhecimento OCR é solicitado.
+
+O fluxo é:
+
+1. O usuário solicita a tradução da página atual.
+2. O PDF.js tenta obter o conteúdo textual nativo.
+3. Se houver texto nativo, o fluxo de tradução existente é utilizado.
+4. Se não houver texto nativo, o JavaScript solicita OCR à aplicação Python.
+5. O serviço OCR tenta extrair as imagens incorporadas à página.
+6. O Tesseract reconhece o texto nas imagens.
+7. Se necessário, o serviço utiliza a renderização da página como alternativa.
+8. O worker retorna o texto reconhecido à janela principal.
+9. A janela principal encaminha o conteúdo ao fluxo de tradução existente.
+10. A tradução é apresentada ao usuário.
+
+### 9.3 Representação simplificada
+
+**Fluxo de tradução com texto nativo:**
 
 ```text
               USUÁRIO
@@ -416,45 +568,113 @@ A interface recebe o resultado e apresenta a tradução em seu componente de exi
           EXIBIÇÃO DO TEXTO
 ```
 
+**Fluxo de OCR e tradução de página:**
+
+```text
+              USUÁRIO
+                 |
+                 v
+       SOLICITA TRADUÇÃO DA PÁGINA
+                 |
+                 v
+              PDF.js
+                 |
+                 v
+       VERIFICA TEXTO NATIVO
+                 |
+          +------+------+
+          |             |
+          v             v
+     TEXTO NATIVO    SEM TEXTO
+          |             |
+          |             v
+          |        QWebChannel
+          |             |
+          |             v
+          |        OCR WORKER
+          |             |
+          |             v
+          |        OCR SERVICE
+          |             |
+          |        +----+----+
+          |        |         |
+          |        v         v
+          |    PDFIMAGES   PDFTOPPM
+          |        |         |
+          |        v         v
+          |      TESSERACT OCR
+          |             |
+          +------+------+
+                 |
+                 v
+          TEXTO EXTRAÍDO
+                 |
+                 v
+        SERVIÇO DE TRADUÇÃO
+                 |
+                 v
+          LLAMA-CPP-PYTHON
+                 |
+                 v
+          MODELO GGUF LOCAL
+                 |
+                 v
+         RESULTADO DA TRADUÇÃO
+                 |
+                 v
+          INTERFACE PYTHON
+                 |
+                 v
+          EXIBIÇÃO DO TEXTO
+```
+
 ---
 
-## 9. Persistência e Armazenamento
+## 10. Persistência e Armazenamento
 
 A aplicação utiliza arquivos locais para armazenar os modelos de Inteligência Artificial e os recursos necessários para seu funcionamento.
 
-### 9.1 Modelos
+### 10.1 Modelos
 
 Os modelos são arquivos GGUF armazenados localmente.
 
-Durante o desenvolvimento, os modelos são mantidos no diretório:
+Durante o desenvolvimento, os modelos podem ser mantidos no diretório:
 
 ```text
 models/
 ```
 
-A estrutura definitiva de armazenamento deve permitir a utilização de um diretório de dados do usuário, evitando que os modelos precisem ficar dentro do diretório de instalação da aplicação.
+A estrutura definitiva de armazenamento utiliza um diretório de dados do usuário, evitando que os modelos precisem ficar dentro do diretório de instalação da aplicação.
 
-O diretório planejado é:
+O diretório definido para armazenamento é:
 
 ```text
 ~/.local/share/pdf-translator/
 ```
 
-### 9.2 Configurações
+### 10.2 Configurações
 
 As configurações da aplicação devem ser mantidas separadas dos arquivos de execução e dos modelos.
 
+O diretório destinado às configurações é:
+
+```text
+~/.config/pdf-translator/
+```
+
 Essa separação facilita futuras alterações, atualizações e manutenção.
 
-### 9.3 Documentos PDF
+### 10.3 Documentos PDF
 
 Os documentos PDF são carregados pelo usuário e apresentados pelo visualizador.
 
-A aplicação não precisa armazenar permanentemente cópias dos documentos para executar o processo de tradução de textos selecionados.
+A aplicação não precisa armazenar permanentemente cópias dos documentos para executar o processo de tradução de textos selecionados ou o reconhecimento OCR.
+
+Os arquivos intermediários utilizados pelo OCR são temporários e removidos ao término do processamento.
 
 ---
 
-## 10. Organização dos Componentes
+## 11. Organização dos Componentes
 
 A organização modular do projeto permite separar as funcionalidades e reduzir o acoplamento entre os componentes.
 
@@ -466,9 +686,14 @@ A estrutura lógica considera os seguintes módulos:
 | `app.ai` | Funcionalidades de Inteligência Artificial |
 | `app.ai.model_manager` | Gerenciamento dos modelos |
 | `app.ai.model_catalog` | Catálogo de modelos |
+| `app.ai.translation_service` | Serviço de tradução |
 | `app.interface` | Componentes da interface gráfica |
+| `app.interface.main_window` | Janela principal e coordenação dos componentes |
 | `app.interface.model_manager_window` | Interface de gerenciamento de modelos |
-| `translation_service` | Serviço de tradução |
+| `app.pdf.bridge` | Comunicação entre PDF.js e Python |
+| `app.pdf.ocr_service` | Extração e reconhecimento OCR |
+| `app.pdf.ocr_worker` | Execução assíncrona do OCR |
+| `resources/pdfjs/web/translator-bridge.js` | Integração JavaScript com a aplicação |
 | PDF.js | Renderização e interação com documentos |
 | QWebChannel | Comunicação Python/JavaScript |
 
@@ -476,7 +701,7 @@ A organização física dos arquivos pode evoluir durante o desenvolvimento, des
 
 ---
 
-## 11. Tratamento de Erros
+## 12. Tratamento de Erros
 
 A aplicação deve tratar falhas de maneira controlada, evitando encerramentos inesperados.
 
@@ -492,48 +717,59 @@ Os principais cenários considerados são:
 - Erro durante a inferência.
 - Texto selecionado vazio.
 - Falta de memória durante o processamento.
+- Ausência de ferramentas externas necessárias ao OCR.
+- Falha na extração de imagens incorporadas.
+- Falha na renderização da página.
+- Falha durante o reconhecimento pelo Tesseract.
+- Ausência de texto reconhecível na página.
+- Erro durante a execução do worker OCR.
 
 Sempre que possível, os erros devem ser apresentados ao usuário por meio da interface gráfica, mantendo informações técnicas disponíveis para diagnóstico.
 
 ---
 
-## 12. Segurança e Privacidade
+## 13. Segurança e Privacidade
 
-Um dos principais objetivos do projeto é executar as traduções localmente.
+Um dos principais objetivos do projeto é executar as traduções e o reconhecimento OCR localmente.
 
-O conteúdo selecionado pelo usuário não precisa ser enviado para serviços externos de Inteligência Artificial.
+O conteúdo selecionado pelo usuário ou reconhecido pelo OCR não precisa ser enviado para serviços externos de Inteligência Artificial.
 
 As principais diretrizes são:
 
 - Processar traduções localmente.
+- Executar o reconhecimento OCR localmente.
 - Não transmitir documentos para servidores externos.
-- Não armazenar desnecessariamente os textos traduzidos.
+- Não armazenar desnecessariamente os textos traduzidos ou reconhecidos.
 - Utilizar fontes confiáveis para download dos modelos.
 - Validar arquivos baixados.
 - Evitar execução de arquivos externos não confiáveis.
+- Remover arquivos temporários utilizados pelo OCR após o processamento.
 
 A comunicação com a internet fica restrita às operações que realmente necessitam dela, como o download de modelos.
 
 ---
 
-## 13. Limitações Atuais
+## 14. Limitações Atuais
 
-A arquitetura atual foi desenvolvida com foco na tradução de trechos selecionados pelo usuário.
+A arquitetura atual contempla a tradução de trechos selecionados pelo usuário e a tradução de páginas inteiras, incluindo páginas digitalizadas que necessitam de reconhecimento OCR.
 
-As seguintes funcionalidades não fazem parte do escopo inicial:
+As limitações atuais são:
 
-- OCR de documentos digitalizados.
-- Tradução integral automática de documentos PDF.
-- Tradução de imagens incorporadas aos documentos.
-- Processamento de documentos sem camada de texto.
-- Sincronização de modelos entre dispositivos.
-- Dependência de serviços externos de tradução.
+- O OCR é executado por página e sob demanda.
+- A seleção individual de palavras ou trechos reconhecidos pelo OCR diretamente sobre a página ainda não está implementada.
+- O OCR encaminha o texto reconhecido ao fluxo de tradução de páginas inteiras.
+- Páginas que combinam texto nativo e texto incorporado em imagens podem exigir tratamento adicional para reconhecer todo o conteúdo sem omissões ou duplicações.
+- A qualidade do reconhecimento depende da resolução, nitidez, orientação e qualidade das imagens.
+- Documentos com layouts complexos, múltiplas colunas ou imagens sobrepostas podem apresentar limitações na ordem de leitura.
+- A tradução integral automática de todos os documentos não faz parte do escopo atual.
+- A aplicação não realiza tradução de imagens como conteúdo visual independente.
+- A sincronização de modelos entre dispositivos não está implementada.
 
-Essas funcionalidades podem ser avaliadas futuramente, sem comprometer a separação atual de responsabilidades.
+Essas limitações podem ser avaliadas futuramente, sem comprometer a separação atual de responsabilidades.
 
 ---
 
-## 14. Evolução da Arquitetura
+## 15. Evolução da Arquitetura
 
 A arquitetura foi planejada para permitir a evolução gradual do projeto.
 
@@ -546,18 +782,23 @@ Possíveis melhorias incluem:
 - Otimização do consumo de memória.
 - Melhor gerenciamento do ciclo de vida dos modelos.
 - Suporte a diferentes idiomas de origem e destino.
+- Criação de uma camada OCR transparente e selecionável diretamente sobre o PDF.
+- Melhorias no reconhecimento de páginas com conteúdo misto.
+- Aprimoramento da organização de textos em documentos com layouts complexos.
 - Melhorias na distribuição e instalação da aplicação.
 
 A inclusão de novas funcionalidades deve preservar a modularidade e a independência do processamento local.
 
 ---
 
-## 15. Considerações Finais
+## 16. Considerações Finais
 
-O PDF-Translator utiliza uma arquitetura modular que integra tecnologias desktop, recursos web e Inteligência Artificial executada localmente.
+O PDF-Translator utiliza uma arquitetura modular que integra tecnologias desktop, recursos web, reconhecimento óptico de caracteres e Inteligência Artificial executada localmente.
 
-A combinação de PySide6, PDF.js, QWebChannel e llama-cpp-python permite construir um leitor de PDF com tradução integrada, mantendo o processamento sob controle do usuário.
+A combinação de PySide6, PDF.js, QWebChannel, Poppler, Tesseract e llama-cpp-python permite construir um leitor de PDF com tradução integrada, incluindo suporte a documentos digitalizados.
 
-A separação entre interface, integração, serviços e gerenciamento de modelos facilita a manutenção, os testes e a expansão do projeto.
+A separação entre interface, integração, serviços, reconhecimento OCR e gerenciamento de modelos facilita a manutenção, os testes e a expansão do projeto.
+
+O OCR e a tradução são executados por componentes independentes, permitindo que o texto extraído de diferentes fontes seja encaminhado ao mesmo mecanismo de tradução.
 
 O objetivo principal da arquitetura é oferecer uma aplicação leve, funcional e independente de serviços externos para realizar traduções de documentos PDF em computadores com recursos limitados.
