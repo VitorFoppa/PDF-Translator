@@ -2,39 +2,26 @@
 
 ## 1. Visão geral
 
-O PDF-Translator utiliza modelos de linguagem locais no formato GGUF para realizar traduções sem depender de serviços externos ou APIs em nuvem.
+O PDF-Translator utiliza modelos de linguagem locais no formato GGUF para traduzir textos sem depender de serviços externos ou APIs em nuvem.
 
-A execução dos modelos é realizada por meio do `llama.cpp`, integrado à aplicação através da biblioteca `llama-cpp-python`.
+A execução é realizada por `llama.cpp`, integrado à aplicação por meio de `llama-cpp-python`. Os modelos são armazenados localmente e gerenciados pelo próprio aplicativo.
 
-Os modelos são armazenados localmente e gerenciados pelo próprio aplicativo.
-
-O reconhecimento OCR é um componente separado: utiliza Tesseract e ferramentas Poppler, não os modelos GGUF.
+O OCR é independente dos modelos GGUF: utiliza Tesseract e ferramentas Poppler para reconhecer caracteres em páginas digitalizadas. O texto reconhecido, seja em uma página inteira ou em uma seleção feita na camada OCR, é encaminhado ao mesmo serviço de tradução.
 
 ## 2. Separação entre OCR e tradução
 
-O reconhecimento de texto e a tradução são etapas independentes dentro da arquitetura do PDF-Translator.
+- **OCR:** converte texto presente em imagens em texto digital, utilizando Tesseract.
+- **Tradução:** processa texto por meio de um modelo de linguagem GGUF executado localmente.
 
-- **OCR:** utiliza o Tesseract para reconhecer caracteres em imagens de documentos digitalizados.
-- **Tradução:** utiliza modelos de linguagem GGUF por meio do `llama.cpp`.
+Em um PDF digitalizado, o OCR pode gerar texto corrido para tradução de página inteira ou dados estruturados (palavras e coordenadas) para montar uma camada transparente selecionável sobre a página. Quando o usuário seleciona um trecho nessa camada, o texto capturado é enviado ao serviço de tradução.
 
-O fluxo de processamento de uma página digitalizada é:
-
-1. Verificar se a página possui texto nativo.
-2. Se não houver texto nativo, tentar extrair imagens incorporadas ao PDF.
-3. Executar OCR local sobre as imagens extraídas.
-4. Quando necessário, utilizar a renderização da página como alternativa.
-5. Encaminhar o texto reconhecido ao serviço de tradução.
-6. Exibir o resultado na interface.
-
-O Tesseract não utiliza os modelos GGUF e não depende do modelo de tradução estar carregado para realizar o reconhecimento.
-
-Da mesma forma, documentos com camada textual nativa podem ser traduzidos sem executar OCR.
+O Tesseract não utiliza os modelos GGUF e não depende de um modelo de tradução carregado para reconhecer texto.
 
 ## 3. Modelos disponíveis
 
-Atualmente, o projeto possui dois modelos destinados à utilização no sistema.
+O catálogo inicial contém modelos compactos na variante Instruct.
 
-### 3.1. Qwen2.5 0.5B Instruct
+### 3.1 Qwen2.5 0.5B Instruct
 
 **Arquivo:** `qwen2.5-0.5b-instruct-q4_k_m.gguf`
 
@@ -44,11 +31,9 @@ Atualmente, o projeto possui dois modelos destinados à utilização no sistema.
 - Quantização: Q4_K_M
 - Formato: GGUF
 
-É um modelo compacto, projetado para seguir instruções e executar tarefas de linguagem natural.
+Modelo compacto para execução local e tarefas de linguagem natural.
 
-Sua utilização permite avaliar alternativas leves para execução local em computadores com recursos limitados.
-
-### 3.2. Qwen3 0.6B Instruct
+### 3.2 Qwen3 0.6B Instruct
 
 **Arquivo:** `Qwen3-0.6B-Instruct-Q4_K_M.gguf`
 
@@ -59,13 +44,11 @@ Sua utilização permite avaliar alternativas leves para execução local em com
 - Formato: GGUF
 - Tamanho aproximado: 462 MB
 
-É o modelo utilizado como referência principal para as traduções do projeto.
-
-Foi testado com textos gerais, agrícolas e técnicos, apresentando resultados satisfatórios nos testes realizados.
+É o modelo utilizado como referência principal nos testes de tradução do projeto.
 
 #### Resultados de desempenho
 
-Os testes foram realizados em um computador com processador Intel Core i5-2410M, 2 núcleos e 4 threads.
+Os testes foram realizados em um computador com Intel Core i5-2410M, 2 núcleos e 4 threads.
 
 | Teste | Tempo |
 |---|---:|
@@ -74,93 +57,70 @@ Os testes foram realizados em um computador com processador Intel Core i5-2410M,
 | Tradução técnica | 2,44 segundos |
 | Média geral | 3,30 segundos |
 
-**Configuração utilizada nos testes:**
+Configuração utilizada:
 
-- Contexto: 1024 tokens.
-- Threads: 2.
-- Batch: 128.
-- Memória mapeada: habilitada.
-- Bloqueio de memória: desabilitado.
+| Parâmetro | Valor |
+|---|---:|
+| `n_ctx` | 1024 |
+| `n_threads` | 2 |
+| `n_batch` | 128 |
+| `use_mmap` | True |
+| `use_mlock` | False |
 
-Os tempos são referências obtidas no ambiente de desenvolvimento e podem variar conforme o hardware, o tamanho do texto e as configurações de execução.
+Os tempos são referências do ambiente de desenvolvimento e variam conforme hardware, texto e configurações.
+
+**Importante:** o catálogo deve utilizar as variantes Instruct. O modelo base Qwen3 0.6B (sem Instruct) não é recomendado para o fluxo de tradução deste projeto.
 
 ## 4. Formato e quantização
 
-Os modelos utilizados possuem o formato GGUF, desenvolvido para armazenar modelos de linguagem de maneira adequada à execução local.
+Os modelos utilizam o formato GGUF, adequado à execução local com `llama.cpp`.
 
-A quantização Q4_K_M reduz o tamanho dos modelos e o consumo de memória em comparação com versões de maior precisão.
+A quantização Q4_K_M reduz o tamanho dos arquivos e o consumo de memória em comparação com versões de maior precisão, favorecendo o uso em computadores com recursos limitados.
 
-Essa característica é importante para o PDF-Translator, que tem como objetivo funcionar em computadores com recursos de hardware limitados.
+## 5. Gerenciador de modelos
 
-## 5. Gerenciamento dos modelos
+O aplicativo possui um gerenciador integrado para:
+- consultar o catálogo;
+- visualizar informações dos modelos;
+- identificar modelos instalados;
+- baixar arquivos GGUF;
+- acompanhar e cancelar downloads;
+- validar a integridade por SHA-256;
+- ativar e remover modelos;
+- selecionar o modelo utilizado na tradução.
 
-O PDF-Translator possui um gerenciador interno de modelos.
-
-Suas responsabilidades incluem:
-
-- Identificar os modelos disponíveis.
-- Apresentar informações sobre os modelos.
-- Permitir o gerenciamento dos arquivos locais.
-- Identificar o modelo ativo.
-- Carregar o modelo selecionado para utilização na tradução.
-- Realizar downloads e validar a integridade dos arquivos.
-
-O gerenciamento é realizado pela própria aplicação, sem exigir a instalação de ferramentas externas para administrar os modelos.
+Não é necessário instalar Ollama, LM Studio ou outro gerenciador externo.
 
 ## 6. Armazenamento
 
-Durante o desenvolvimento, os arquivos dos modelos podem estar organizados no diretório:
+Os modelos não são incluídos no repositório Git nem no pacote `.deb`. Eles são baixados pelo gerenciador e armazenados no diretório de dados do usuário:
 
 ```text
-PDF-Translator/
-└── models/
-    ├── qwen2.5-0.5b-instruct-q4_k_m.gguf
-    └── Qwen3-0.6B-Instruct-Q4_K_M.gguf
+~/.local/share/pdf-translator/models/
 ```
 
-Na instalação distribuída, o aplicativo utiliza o diretório de dados do usuário configurado pelo gerenciador de modelos.
-
-Os modelos são arquivos binários de grande tamanho e não devem ser incorporados diretamente ao controle de versão do código-fonte.
+Essa localização mantém os modelos separados dos arquivos da aplicação e permite preservá-los durante atualizações ou remoção do pacote.
 
 ## 7. Execução local e privacidade
 
-O processamento das traduções ocorre localmente, utilizando os modelos instalados no computador.
+A inferência ocorre no computador do usuário. Não são necessárias chaves de API ou conexão com serviços de IA externos para traduzir com modelos já instalados.
 
-Essa abordagem oferece as seguintes vantagens:
+O download inicial dos modelos requer internet. Depois de instalados, a tradução pode ser executada offline.
 
-- Não exige conexão com serviços de IA externos para traduzir.
-- Não depende de chaves de API.
-- Permite utilizar os modelos sem custos por requisição.
-- Mantém o processamento dos textos no próprio computador.
+O reconhecimento OCR também ocorre localmente, mas utiliza Tesseract e Poppler, não os modelos GGUF.
 
-A disponibilidade de conexão com a internet pode ser necessária para baixar modelos ou obter atualizações, mas não para executar traduções com modelos já instalados.
+## 8. Compatibilidade e desempenho
 
-O OCR também é executado localmente, mas utiliza o Tesseract e ferramentas Poppler, não os modelos GGUF.
+A qualidade e a velocidade dependem de:
+- processador e memória RAM;
+- tamanho do contexto;
+- quantização e arquitetura do modelo;
+- extensão e complexidade do texto.
 
-## 8. Considerações sobre compatibilidade
+Modelos menores tendem a consumir menos recursos, mas podem apresentar limitações com textos longos, técnicos ou complexos. A escolha deve equilibrar qualidade e desempenho.
 
-A qualidade e a velocidade das traduções dependem de fatores como:
+## 9. Evolução
 
-- Arquitetura e desempenho do processador.
-- Memória RAM disponível.
-- Tamanho do contexto configurado.
-- Quantização do modelo.
-- Extensão e complexidade do texto.
+A arquitetura permite adicionar modelos GGUF compatíveis, desde que sejam avaliados quanto à qualidade de tradução, compatibilidade com `llama.cpp`, consumo de memória e tempo de processamento.
 
-Modelos menores favorecem o funcionamento em computadores modestos, mas podem apresentar limitações na interpretação de textos longos, técnicos ou complexos.
-
-Por esse motivo, os modelos devem ser avaliados considerando tanto a qualidade da tradução quanto o consumo de recursos.
-
-## 9. Evolução dos modelos
-
-A arquitetura do PDF-Translator permite a inclusão de novos modelos compatíveis com GGUF.
-
-Novos modelos poderão ser incorporados futuramente, desde que sejam avaliados quanto a:
-
-- Compatibilidade com o mecanismo de execução.
-- Qualidade das traduções.
-- Consumo de memória.
-- Tempo de processamento.
-- Funcionamento em computadores com hardware limitado.
-
-A inclusão de novos modelos deverá preservar a proposta principal do projeto: oferecer tradução de documentos PDF utilizando inteligência artificial local, de maneira simples e acessível.
+A inclusão de novos modelos deve preservar a proposta do projeto: tradução local de documentos PDF, com suporte a texto nativo e texto reconhecido por OCR.

@@ -1,3 +1,4 @@
+
 from PySide6.QtCore import QObject, Signal, Slot
 
 
@@ -7,19 +8,18 @@ class PDFTranslatorBridge(QObject):
     texto_recebido = Signal(str)
     pagina_atualizada = Signal(int, int)
 
-    # Envia o conteúdo completo de uma página para tradução.
+    # Tradução de página inteira.
     pagina_recebida = Signal(str)
-
-    # Informa problemas na extração de texto.
     erro_pagina = Signal(str)
 
-    # Solicita OCR de uma página sem texto nativo.
+    # OCR convencional.
     ocr_solicitado = Signal(int)
+
+    # OCR estruturado para seleção de texto.
+    ocr_estruturado_solicitado = Signal(int)
 
     @Slot(str)
     def receber_texto_selecionado(self, texto):
-        """Recebe o texto selecionado no documento PDF."""
-
         texto = texto.strip()
 
         if texto:
@@ -27,8 +27,6 @@ class PDFTranslatorBridge(QObject):
 
     @Slot(str)
     def receber_pagina_para_traduzir(self, texto):
-        """Recebe o conteúdo completo de uma página."""
-
         texto = texto.strip()
 
         if texto:
@@ -40,22 +38,21 @@ class PDFTranslatorBridge(QObject):
 
     @Slot(str)
     def receber_erro_pagina(self, mensagem):
-        """Recebe erros durante a extração da página."""
-
         self.erro_pagina.emit(mensagem)
 
     @Slot(int)
     def solicitar_ocr_pagina(self, numero_pagina):
-        """Solicita o reconhecimento OCR de uma página."""
-
         if numero_pagina > 0:
             self.ocr_solicitado.emit(numero_pagina)
 
+    @Slot(int)
+    def solicitar_ocr_estruturado(self, numero_pagina):
+        if numero_pagina > 0:
+            self.ocr_estruturado_solicitado.emit(numero_pagina)
+
     @Slot(int, int)
     def atualizar_pagina(self, pagina_atual, total_paginas):
-        """Recebe a página atual e o total de páginas."""
-
         self.pagina_atualizada.emit(
             pagina_atual,
-            total_paginas
+            total_paginas,
         )

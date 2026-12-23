@@ -1,18 +1,20 @@
 # Instalação do PDF Translator
 
-Este documento explica como preparar o ambiente e executar o PDF Translator a partir do código-fonte no Linux Mint.
+Este documento descreve como instalar o aplicativo pelo pacote `.deb` ou executar o código-fonte no Linux Mint.
 
 ## 1. Instalação pelo pacote `.deb`
 
-O pacote `PDF-Translator-1.0.0-amd64.deb` está disponível na [Release v1.0.0](https://github.com/VitorFoppa/PDF-Translator/releases/tag/v1.0.0) para sistemas Linux Mint 22.3 / Ubuntu 24.04 ou compatíveis, em arquitetura amd64 (x86_64).
+O pacote `PDF-Translator-1.0.0-amd64.deb` está disponível na [Release v1.0.0](https://github.com/VitorFoppa/PDF-Translator/releases/tag/v1.0.0), para Linux Mint 22.3 / Ubuntu 24.04 ou compatíveis, em arquitetura amd64 (x86_64).
 
-Baixe o pacote e execute, no diretório em que o arquivo foi salvo:
+No diretório do download, execute:
 
 ```bash
 sudo apt install ./PDF-Translator-1.0.0-amd64.deb
 ```
 
-Os modelos GGUF não são incluídos no pacote. Eles devem ser baixados pelo gerenciador integrado após abrir o aplicativo.
+Os modelos GGUF não são incluídos no pacote. Baixe e ative um modelo pelo menu **Inteligência Artificial → Gerenciador de modelos**.
+
+Para utilizar OCR em PDFs digitalizados, instale também as dependências Poppler e Tesseract descritas abaixo, caso não estejam disponíveis no sistema.
 
 Para remover:
 
@@ -20,31 +22,17 @@ Para remover:
 sudo apt remove pdf-translator
 ```
 
-A remoção do pacote não apaga os modelos e as configurações armazenados no diretório pessoal do usuário.
-
-**OCR:** para reconhecer documentos digitalizados, instale também as dependências Poppler e Tesseract descritas na seção seguinte. A disponibilidade dessas ferramentas no pacote depende das dependências declaradas no empacotamento.
+A remoção do pacote não apaga modelos e configurações armazenados no diretório pessoal.
 
 ## 2. Requisitos
 
-### Sistema operacional
-
 - Linux Mint baseado em Ubuntu 24.04 ou distribuição compatível.
 - Arquitetura x86_64.
-- Python 3.12.
+- Python 3.12 para execução pelo código-fonte.
+- `pip`, `venv` e cabeçalhos de desenvolvimento do Python.
+- Compilador C/C++, CMake e Ninja caso `llama-cpp-python` precise ser compilado localmente.
 
-Outras versões ou distribuições podem exigir ajustes nas dependências.
-
-### Ferramentas de desenvolvimento
-
-A instalação do `llama-cpp-python` pode precisar compilar componentes nativos. Por isso, tenha disponíveis:
-
-- compilador C/C++ (`gcc` e `g++`);
-- `CMake`;
-- `Ninja`;
-- cabeçalhos de desenvolvimento do Python;
-- `pip` e `venv`.
-
-No Linux Mint, instale:
+Instale as ferramentas de desenvolvimento:
 
 ```bash
 sudo apt update
@@ -57,11 +45,9 @@ sudo apt install -y \
     python3-pip
 ```
 
-### Dependências de sistema para OCR
+## 3. Dependências de sistema para OCR
 
-O reconhecimento de texto em documentos digitalizados utiliza ferramentas Poppler e Tesseract OCR.
-
-Instale:
+O OCR utiliza Poppler e Tesseract. Instale:
 
 ```bash
 sudo apt install -y \
@@ -71,13 +57,15 @@ sudo apt install -y \
     tesseract-ocr-eng
 ```
 
-As ferramentas utilizadas incluem:
+Ferramentas utilizadas:
 
-- `pdfimages`: extração de imagens incorporadas ao PDF.
-- `pdftotext`: extração de texto nativo.
-- `pdftoppm`: renderização de páginas para imagens.
-- `pdfinfo`: consulta de informações dos documentos.
-- `tesseract`: reconhecimento óptico de caracteres.
+| Ferramenta | Responsabilidade |
+|---|---|
+| `pdfimages` | Extração de imagens incorporadas |
+| `pdftotext` | Extração de texto nativo |
+| `pdftoppm` | Renderização de páginas em imagens |
+| `pdfinfo` | Consulta de informações do PDF |
+| `tesseract` | Reconhecimento óptico de caracteres |
 
 Verifique a instalação:
 
@@ -90,34 +78,21 @@ command -v tesseract
 tesseract --list-langs
 ```
 
-A lista de idiomas do Tesseract deve conter `por` e `eng`.
+A lista do Tesseract deve conter `por` e `eng`.
 
-## 3. Obter o código-fonte
-
-Clone o repositório:
+## 4. Obter o código-fonte
 
 ```bash
 git clone https://github.com/VitorFoppa/PDF-Translator.git
 cd PDF-Translator
 ```
 
-Se o repositório já estiver clonado:
+Se o repositório já estiver clonado, entre na pasta do projeto.
 
-```bash
-cd ~/Documents/Projetos/Python/PDF-Translator
-```
-
-## 4. Criar o ambiente virtual
-
-Crie um ambiente virtual Python:
+## 5. Criar o ambiente virtual
 
 ```bash
 python3 -m venv .venv
-```
-
-Ative o ambiente:
-
-```bash
 source .venv/bin/activate
 ```
 
@@ -127,47 +102,31 @@ Para sair do ambiente virtual:
 deactivate
 ```
 
-## 5. Instalar as dependências Python
+## 6. Instalar dependências Python
 
-Com o ambiente virtual ativado, atualize o `pip`:
+Com o ambiente virtual ativado:
 
 ```bash
 python -m pip install --upgrade pip
-```
-
-Instale as dependências do projeto:
-
-```bash
 python -m pip install -r requirements.txt
 ```
 
-O `PySide6` fornece a interface gráfica, o Qt WebEngine e o Qt WebChannel. O `llama-cpp-python` integra o mecanismo `llama.cpp` à aplicação Python.
+O PySide6 fornece a interface, o Qt WebEngine e o Qt WebChannel. O `llama-cpp-python` integra o mecanismo `llama.cpp` à aplicação.
 
-As ferramentas de OCR são dependências de sistema e não são instaladas pelo `pip`.
+As ferramentas Poppler e Tesseract são dependências de sistema e não são instaladas pelo `pip`.
 
-### Observação sobre a compilação do llama-cpp-python
+A instalação do `llama-cpp-python` pode utilizar um pacote binário compatível ou compilar componentes nativos. A compilação pode levar alguns minutos e consumir recursos. A configuração documentada utiliza inferência por CPU; GPU dedicada não é obrigatória.
 
-A instalação do `llama-cpp-python` pode utilizar um pacote binário compatível ou iniciar uma compilação local. Se for necessário compilar, o processo pode levar alguns minutos e consumir recursos do computador.
-
-O projeto utiliza inferência por CPU como caminho de execução. Não é necessário possuir GPU dedicada.
-
-Documentação oficial:
-
+Referências:
 - [llama-cpp-python — instalação](https://github.com/abetlen/llama-cpp-python#installation)
 - [PySide6 — documentação](https://doc.qt.io/qtforpython-6/)
 
-## 6. Verificar as dependências
-
-Verifique as bibliotecas Python:
+## 7. Verificar dependências
 
 ```bash
 python -c "from PySide6.QtWidgets import QApplication; print('PySide6: OK')"
 python -c "from llama_cpp import Llama; print('llama-cpp-python: OK')"
-```
 
-Verifique as ferramentas OCR:
-
-```bash
 pdfimages -v
 pdftotext -v
 pdftoppm -v
@@ -176,79 +135,64 @@ tesseract --version
 tesseract --list-langs
 ```
 
-## 7. Executar o aplicativo
+## 8. Executar o aplicativo
 
-Na raiz do repositório e com o ambiente virtual ativado:
+Na raiz do repositório, com o ambiente virtual ativado:
 
 ```bash
 python -m app.main
 ```
 
-O aplicativo deverá abrir a janela principal do PDF Translator.
-
-## 8. Baixar e ativar um modelo de IA
-
-Os arquivos GGUF não fazem parte do repositório Git. Eles são baixados separadamente pelo gerenciador de modelos integrado.
+## 9. Baixar e ativar um modelo
 
 1. Abra o PDF Translator.
 2. Acesse **Inteligência Artificial → Gerenciador de modelos**.
 3. Abra a aba **Catálogo**.
-4. Selecione um dos modelos disponíveis.
-5. Inicie o download.
-6. Aguarde o término e a validação SHA-256.
-7. Acesse a aba **Instalados**.
-8. Selecione o modelo e utilize a opção de ativação.
+4. Selecione um modelo disponível e inicie o download.
+5. Aguarde a conclusão e a validação SHA-256.
+6. Acesse **Instalados** e ative o modelo desejado.
 
-O aplicativo precisa ter um modelo compatível instalado e carregado para realizar traduções.
+É necessário ter um modelo compatível carregado para realizar traduções. O OCR não depende do modelo GGUF e pode reconhecer texto mesmo antes de um modelo de tradução ser ativado.
 
-## 9. Executar os testes
+## 10. Utilizar OCR e seleção em PDFs digitalizados
 
-Os testes disponíveis são scripts Python independentes. Execute-os a partir da raiz do projeto, com o ambiente virtual ativado.
+1. Abra um PDF digitalizado.
+2. Navegue até a página desejada.
+3. Aguarde o reconhecimento e a preparação da camada de texto selecionável.
+4. Arraste o mouse sobre uma palavra ou trecho reconhecido.
+5. Clique com o botão direito e escolha **Traduzir**.
 
-Teste geral do serviço de tradução:
+O OCR é solicitado por página, sob demanda. A camada é transparente e não modifica o arquivo PDF original. Também é possível utilizar a opção de tradução de página inteira; nesse caso, o texto reconhecido é enviado ao fluxo de tradução da página.
+
+## 11. Executar testes
+
+Execute a partir da raiz do projeto, com o ambiente virtual ativado:
 
 ```bash
 python tests/test_translation.py
-```
-
-Teste específico do Qwen3:
-
-```bash
 python tests/test_instruct.py
-```
-
-Teste do serviço OCR:
-
-```bash
 python tests/test_ocr.py documento.pdf escaneado.pdf
 ```
 
-O teste de OCR recebe dois caminhos: primeiro um PDF com texto nativo e depois um PDF digitalizado. Os arquivos devem conter o conteúdo esperado pelo teste.
+O teste de OCR recebe primeiro um PDF com texto nativo e depois um PDF digitalizado. Os arquivos devem conter o conteúdo esperado pelo teste. Os testes de tradução exigem um modelo compatível instalado; os testes de OCR exigem Poppler e Tesseract.
 
-Os testes de tradução carregam o modelo e realizam traduções de exemplos gerais e técnicos. A execução pode consumir memória e CPU durante o carregamento e a inferência.
+## 12. Solução de problemas
 
-## 10. Solução de problemas
+### O interpretador Python não é o esperado
 
-### O comando `python` não encontra o interpretador esperado
-
-Ative o ambiente virtual:
+Ative o ambiente virtual e confira:
 
 ```bash
 source .venv/bin/activate
-```
-
-Confira o interpretador:
-
-```bash
 which python
 python --version
 ```
 
-O caminho de `python` deve apontar para a pasta `.venv` do projeto.
+O caminho deve apontar para `.venv` do projeto.
 
-### Falha ao instalar o llama-cpp-python
+### Falha ao instalar `llama-cpp-python`
 
-Confira se as ferramentas nativas estão disponíveis:
+Verifique as ferramentas nativas:
 
 ```bash
 g++ --version
@@ -256,50 +200,43 @@ cmake --version
 ninja --version
 ```
 
-Se alguma ferramenta estiver ausente, instale os pacotes da seção 1. Consulte também a documentação oficial do `llama-cpp-python`.
+Instale os pacotes de desenvolvimento da seção 2 se alguma ferramenta estiver ausente.
 
-### O aplicativo abre, mas não realiza traduções
+### O aplicativo abre, mas não traduz
 
-Verifique se:
-
-1. existe um modelo GGUF instalado;
-2. há um modelo selecionado como ativo;
-3. o carregamento do modelo terminou sem erro;
-4. o modelo possui memória suficiente para ser executado no computador.
+Verifique se existe um modelo GGUF instalado, se ele está selecionado como ativo e se o carregamento terminou sem erro.
 
 ### O OCR não reconhece o conteúdo
 
 Verifique se:
-
 1. `pdfimages`, `pdftotext`, `pdftoppm` e `pdfinfo` estão disponíveis;
 2. `tesseract` está instalado;
-3. os idiomas `por` e `eng` aparecem em `tesseract --list-langs`;
-4. a página possui qualidade e resolução suficientes;
-5. o PDF não possui uma estrutura ou composição que impeça a extração ou renderização adequada.
+3. `por` e `eng` aparecem em `tesseract --list-langs`;
+4. a página possui resolução, nitidez e orientação adequadas;
+5. o PDF permite extração ou renderização adequada.
 
-### O texto não pode ser selecionado no PDF
+### A camada de texto OCR não aparece ou não pode ser selecionada
 
-Documentos com camada de texto nativa permitem selecionar palavras e trechos diretamente no leitor.
+Aguarde a conclusão do OCR da página. Se o problema persistir, verifique a saída do terminal e confirme se Poppler e Tesseract estão instalados. Páginas com rotação, layouts complexos ou conteúdo misto podem exigir ajustes de reconhecimento e posicionamento.
 
-Em documentos digitalizados, o aplicativo utiliza OCR local para reconhecer o conteúdo e encaminhá-lo à tradução de páginas inteiras. A seleção individual de palavras e trechos diretamente sobre o texto reconhecido pelo OCR ainda não está implementada.
+### A seleção existe, mas a tradução não inicia
 
-## 11. Limitações da instalação atual
+Confirme que um modelo GGUF compatível está instalado e ativo. A captura de texto OCR e a tradução são etapas independentes: o OCR pode funcionar sem um modelo de tradução carregado.
 
-- A execução a partir do código-fonte é documentada neste arquivo.
-- Os modelos GGUF são baixados separadamente.
-- O OCR depende das ferramentas Poppler e Tesseract instaladas no sistema.
-- O reconhecimento OCR é executado por página, sob demanda.
-- A seleção individual de trechos na camada OCR ainda não está disponível.
-- Páginas que misturam texto nativo e conteúdo em imagens podem apresentar limitações.
-- O projeto ainda está evoluindo; dependências e procedimentos podem mudar.
+## 13. Limitações
 
----
+- O OCR é executado por página e sob demanda.
+- A qualidade do reconhecimento depende do documento de origem.
+- Layouts complexos e páginas com texto nativo misturado a imagens podem apresentar limitações.
+- A camada OCR é temporária e não altera o PDF.
+- A tradução depende de um modelo GGUF instalado e carregado.
+- O par de idiomas inicial é Inglês → Português (Brasil).
 
 ## Referências
 
 - [Repositório PDF Translator](https://github.com/VitorFoppa/PDF-Translator)
 - [Documentação do Python](https://docs.python.org/3/)
 - [Documentação do PySide6](https://doc.qt.io/qtforpython-6/)
-- [Repositório llama-cpp-python](https://github.com/abetlen/llama-cpp-python)
-- [Documentação do Tesseract OCR](https://tesseract-ocr.github.io/)
-- [Documentação do Poppler](https://poppler.freedesktop.org/)
+- [llama-cpp-python](https://github.com/abetlen/llama-cpp-python)
+- [Tesseract OCR](https://tesseract-ocr.github.io/)
+- [Poppler](https://poppler.freedesktop.org/)

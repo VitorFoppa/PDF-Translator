@@ -268,7 +268,7 @@ class OCRService:
 
         leitor = csv.DictReader(
             io.StringIO(resultado),
-            delimiter="	",
+            delimiter="\t",
         )
 
         palavras = []
@@ -455,6 +455,93 @@ class OCRService:
             )
 
         return self._executar_tesseract(imagem)
+
+    def _ocr_pagina_renderizada_estruturado(
+            self,
+            caminho_pdf,
+            numero_pagina,
+            diretorio,
+        ):
+            """
+            Renderiza a página inteira e retorna o OCR com coordenadas.
+
+            As coordenadas correspondem à imagem completa da página,
+            permitindo posicionar uma camada de texto sobre o PDF.js.
+            """
+
+            ferramenta = self._verificar_dependencia(
+                self.pdftoppm,
+                "pdftoppm (pacote poppler-utils)",
+            )
+
+            prefixo = Path(diretorio) / "renderizada"
+
+            self._executar_comando(
+                [
+                    ferramenta,
+                    "-f",
+                    str(numero_pagina),
+                    "-l",
+                    str(numero_pagina),
+                    "-singlefile",
+                    "-r",
+                    str(self.resolucao),
+                    "-png",
+                    str(caminho_pdf),
+                    str(prefixo),
+                ],
+                timeout=self.timeout_ocr,
+                ferramenta="renderização da página para OCR",
+            )
+
+            imagem = prefixo.with_suffix(".png")
+
+            if not imagem.exists():
+                raise OCRServiceError(
+                    "O Poppler não gerou a imagem da página."
+                )
+
+            return self._ocr_imagem_estruturado(imagem)
+
+    def extrair_dados_ocr_pagina(
+        self,
+        caminho_pdf,
+        numero_pagina,
+    ):
+        """
+        Retorna o reconhecimento OCR estruturado de uma página.
+
+        Diferentemente do OCR convencional, este método preserva
+        as coordenadas de cada palavra para permitir sua seleção
+        com o mouse no visualizador PDF.js.
+        """
+
+        caminho = self._validar_arquivo(caminho_pdf)
+
+        self._validar_pagina(numero_pagina)
+
+        self._validar_pagina_documento(
+            caminho,
+            numero_pagina,
+        )
+
+        with tempfile.TemporaryDirectory(
+            prefix="pdf-translator-ocr-selecao-"
+        ) as diretorio:
+
+            dados = self._ocr_pagina_renderizada_estruturado(
+                caminho,
+                numero_pagina,
+                diretorio,
+            )
+
+            if not dados["palavras"]:
+                raise OCRServiceError(
+                    "O OCR não conseguiu reconhecer palavras "
+                    "nesta página."
+                )
+
+            return dados
 
     def executar_ocr(self, caminho_pdf, numero_pagina):
         """Extrai imagens originais e executa OCR na página."""

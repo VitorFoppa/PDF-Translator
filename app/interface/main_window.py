@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import json
+
 from PySide6.QtCore import (
     QFile,
     QIODevice,
@@ -114,6 +116,14 @@ class MainWindow(QMainWindow):
         self.arquivo_pdf = None
         self.janela_traducao = None
         self.pagina_atual = 0
+
+        self.cache_ocr_selecao = {}
+
+        # Cache dos dados OCR estruturados por documento e página.
+        self.cache_ocr_estruturado = {}
+
+        # Páginas cujo OCR estruturado está em processamento.
+        self.ocr_estruturado_em_andamento = set()
 
         # Inicializa o servidor local do PDF.js.
         self.servidor_pdf = LocalPDFServer(
@@ -300,6 +310,7 @@ class MainWindow(QMainWindow):
 
         self.thread_ia.start()
 
+
     def iniciar_worker_ocr(self):
         """Inicia a thread independente de reconhecimento OCR."""
 
@@ -308,14 +319,22 @@ class MainWindow(QMainWindow):
         self.worker_ocr = OCRWorker()
         self.worker_ocr.moveToThread(self.thread_ocr)
 
-        # Recebe o resultado do reconhecimento.
+        # OCR convencional: tradução da página inteira.
         self.worker_ocr.ocr_concluido.connect(
             self.ocr_concluido
         )
 
-        # Recebe falhas do reconhecimento.
         self.worker_ocr.erro_ocorrido.connect(
             self.ocr_falhou
+        )
+
+        # OCR estruturado: seleção de palavras e trechos.
+        self.worker_ocr.ocr_estruturado_concluido.connect(
+            self.ocr_estruturado_concluido
+        )
+
+        self.worker_ocr.erro_ocr_estruturado.connect(
+            self.ocr_estruturado_falhou
         )
 
         # Libera o worker quando a thread terminar.
@@ -324,6 +343,7 @@ class MainWindow(QMainWindow):
         )
 
         self.thread_ocr.start()
+
 
     def modelo_ia_pronto(self):
         """Atualiza a interface quando o modelo estiver carregado."""
@@ -727,6 +747,10 @@ class MainWindow(QMainWindow):
             lambda mensagem: self.statusBar().showMessage(mensagem)
         )
 
+        self.bridge_pdf.ocr_estruturado_solicitado.connect(
+            self.solicitar_ocr_estruturado
+        )
+
         # Encaminha solicitações de OCR para o worker independente.
         self.bridge_pdf.ocr_solicitado.connect(
             self.solicitar_ocr_pagina
@@ -844,6 +868,109 @@ class MainWindow(QMainWindow):
             "Pronto. Nenhum documento aberto."
         )
 
+    
+    def solicitar_ocr_selecao(self, numero_pagina):
+        """Solicita OCR estruturado para permitir seleção com o mouse."""
+
+        if self.arquivo_pdf is None:
+            return
+
+        if not self.thread_ocr.isRunning():
+            self.statusBar().showMessage(
+                "O serviço OCR não está disponível."
+            )
+            return
+
+        caminho = str(self.arquivo_pdf)
+        chave = (caminho, numero_pagina)
+
+        # Se já temos os dados, reutiliza sem executar OCR novamente.
+        if chave in self.cache_ocr_estruturado:
+            dados = self.cache_ocr_estruturado[chave]
+
+            self.bridge_pdf.ocr_estruturado_disponivel.emit(
+                numero_pagina,
+                dados,
+            )
+            return
+
+        # Evita solicitações simultâneas para a mesma página.
+        if chave in self.ocr_estruturado_em_andamento:
+            return
+
+        self.ocr_estruturado_em_andamento.add(chave)
+
+        self.statusBar().showMessage(
+            f"Preparando seleção de texto da página {numero_pagina}..."
+        )
+
+        self.worker_ocr.solicitar_ocr_estruturado.emit(
+            caminho,
+            numero_pagina,
+        )
+
+
+    def ocr_estruturado_concluido(
+        self,
+        caminho_pdf,
+        numero_pagina,
+        dados,
+    ):
+        """Recebe e disponibiliza os dados estruturados ao PDF.js."""
+
+        chave = (caminho_pdf, numero_pagina)
+
+        self.ocr_estruturado_em_andamento.discard(chave)
+
+        if self.arquivo_pdf is None:
+            return
+
+        if str(self.arquivo_pdf) != caminho_pdf:
+            return
+
+        # Guarda o resultado para reutilização.
+        self.cache_ocr_estruturado[chave] = dados
+
+        # Só injeta os dados se o usuário ainda estiver nessa página.
+        if self.pagina_atual != numero_pagina:
+            return
+
+        self.bridge_pdf.ocr_estruturado_disponivel.emit(
+            numero_pagina,
+            dados,
+        )
+
+        self.statusBar().showMessage(
+            f"Seleção por OCR disponível na página {numero_pagina}."
+        )
+
+
+    def ocr_estruturado_falhou(
+        self,
+        caminho_pdf,
+        numero_pagina,
+        mensagem,
+    ):
+        """Trata falhas do OCR estruturado."""
+
+        chave = (caminho_pdf, numero_pagina)
+
+        self.ocr_estruturado_em_andamento.discard(chave)
+
+        if self.arquivo_pdf is None:
+            return
+
+        if str(self.arquivo_pdf) != caminho_pdf:
+            return
+
+        if self.pagina_atual != numero_pagina:
+            return
+
+        self.statusBar().showMessage(
+            f"Falha ao preparar seleção por OCR: {mensagem}"
+        )
+
+
     def solicitar_ocr_pagina(self, numero_pagina):
         """Solicita OCR para a página indicada pelo PDF.js."""
 
@@ -869,6 +996,159 @@ class MainWindow(QMainWindow):
             caminho,
             numero_pagina,
         )
+
+    
+    def solicitar_ocr_estruturado(self, numero_pagina):
+        """Solicita OCR com coordenadas para seleção de texto."""
+
+        if self.arquivo_pdf is None:
+            return
+
+        if not self.thread_ocr.isRunning():
+            self.statusBar().showMessage(
+                "O serviço OCR não está disponível."
+            )
+            return
+
+        caminho = str(self.arquivo_pdf)
+        chave = (caminho, numero_pagina)
+
+        # Se já reconhecemos a página, reutilizamos os dados.
+        if chave in self.cache_ocr_selecao:
+            self.enviar_ocr_estruturado_ao_pdfjs(
+                numero_pagina,
+                self.cache_ocr_selecao[chave],
+            )
+            return
+
+        # Evita solicitações simultâneas da mesma página.
+        if not hasattr(self, "ocr_selecao_em_andamento"):
+            self.ocr_selecao_em_andamento = set()
+
+        if chave in self.ocr_selecao_em_andamento:
+            return
+
+        self.ocr_selecao_em_andamento.add(chave)
+
+        self.statusBar().showMessage(
+            f"Preparando seleção de texto da página {numero_pagina}..."
+        )
+
+        self.worker_ocr.solicitar_ocr_estruturado.emit(
+            caminho,
+            numero_pagina,
+        )
+
+
+    def ocr_estruturado_concluido(
+        self,
+        caminho_pdf,
+        numero_pagina,
+        dados,
+    ):
+        """Recebe as coordenadas OCR e envia ao PDF.js."""
+
+        chave = (caminho_pdf, numero_pagina)
+
+        if hasattr(self, "ocr_selecao_em_andamento"):
+            self.ocr_selecao_em_andamento.discard(chave)
+
+        if self.arquivo_pdf is None:
+            return
+
+        if str(self.arquivo_pdf) != caminho_pdf:
+            return
+
+        # Guarda o resultado para não repetir o reconhecimento.
+        self.cache_ocr_selecao[chave] = dados
+
+        # Só injeta a camada se a página ainda for a atual.
+        if self.pagina_atual != numero_pagina:
+            return
+
+        self.enviar_ocr_estruturado_ao_pdfjs(
+            numero_pagina,
+            dados,
+        )
+
+
+    def enviar_ocr_estruturado_ao_pdfjs(
+        self,
+        numero_pagina,
+        dados,
+    ):
+        """Entrega somente as linhas OCR necessárias ao JavaScript."""
+
+        dados_otimizados = {
+            "largura_imagem": dados["largura_imagem"],
+            "altura_imagem": dados["altura_imagem"],
+            "linhas": [
+                {
+                    "texto": linha["texto"],
+                    "x": linha["x"],
+                    "y": linha["y"],
+                    "largura": linha["largura"],
+                    "altura": linha["altura"],
+                }
+                for linha in dados["linhas"]
+            ],
+        }
+
+        dados_json = json.dumps(
+            dados_otimizados,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+
+        dados_json_js = json.dumps(dados_json)
+
+        script = f"""
+            (() => {{
+                if (
+                    window.PDFTranslatorBridge &&
+                    window.PDFTranslatorBridge.aplicarOCRPagina
+                ) {{
+                    window.PDFTranslatorBridge.aplicarOCRPagina(
+                        {numero_pagina},
+                        {dados_json_js}
+                    );
+                }}
+            }})();
+        """
+
+        self.visualizador_pdf.page().runJavaScript(script)
+
+        self.statusBar().showMessage(
+            f"Texto selecionável preparado na página {numero_pagina}."
+        )
+
+
+    def ocr_estruturado_falhou(
+        self,
+        caminho_pdf,
+        numero_pagina,
+        mensagem,
+    ):
+        """Apresenta falhas no OCR estruturado."""
+
+        chave = (caminho_pdf, numero_pagina)
+
+        if hasattr(self, "ocr_selecao_em_andamento"):
+            self.ocr_selecao_em_andamento.discard(chave)
+
+        if self.arquivo_pdf is None:
+            return
+
+        if str(self.arquivo_pdf) != caminho_pdf:
+            return
+
+        if self.pagina_atual != numero_pagina:
+            return
+
+        self.statusBar().showMessage(
+            f"Não foi possível preparar a seleção OCR: {mensagem}"
+        )
+
 
     def ocr_concluido(self, caminho_pdf, numero_pagina, texto):
         """Recebe o texto reconhecido e encaminha para tradução."""
@@ -981,6 +1261,15 @@ class MainWindow(QMainWindow):
 
         self.arquivo_pdf = Path(caminho).resolve()
         self.pagina_atual = 0
+
+        # Descarta dados OCR do documento anterior.
+        self.cache_ocr_estruturado.clear()
+        self.ocr_estruturado_em_andamento.clear()
+
+        self.cache_ocr_selecao.clear()
+
+        if hasattr(self, "ocr_selecao_em_andamento"):
+            self.ocr_selecao_em_andamento.clear()
 
         nome = self.arquivo_pdf.name
 
